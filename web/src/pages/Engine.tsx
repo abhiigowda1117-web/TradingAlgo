@@ -1,4 +1,5 @@
-import { EngineControls, EngineLog } from '../components/Controls';
+import { ActivityFeed } from '../components/Activity';
+import { EngineControls } from '../components/Controls';
 import { Badge, Card, Empty, ErrorBox, Loading, PageHeader } from '../components/ui';
 import { ago, inr, istTime } from '../lib/format';
 import type { EngineStatus } from '../lib/types';
@@ -39,8 +40,8 @@ export function Engine() {
             </dl>
             {e.errors.map((x) => <ErrorBox key={x} message={x} />)}
           </Card>
-          <Card title="Engine log (latest activity)">
-            <EngineLog />
+          <Card title="Live activity">
+            <ActivityFeed height={360} />
           </Card>
           <Card title="Orders in progress" className="lg:col-span-2">
             {e.openOrders.length === 0 ? (

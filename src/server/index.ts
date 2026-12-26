@@ -137,6 +137,7 @@ const routeDeps: RouteDeps = {
   strategyLabFile: paths.strategyLab,
   activeProfileFile: paths.activeProfile,
   intradayStateFile: paths.intradayState,
+  alertsFile: paths.alerts,
 };
 
 const app = createApp({

@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../lib/auth';
 import type { MarketMovers, MarketOverview } from '../lib/types';
 import { useApi } from '../lib/useApi';
+import { TradeAlerts } from './Activity';
 import { Icon } from './icons';
 import { MarketPulse } from './MarketPulse';
 import { Badge } from './ui';
@@ -99,6 +100,7 @@ export function Layout() {
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 lg:p-6">
           <Outlet />
+          <TradeAlerts />
         </main>
       </div>
     </div>

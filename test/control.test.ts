@@ -17,6 +17,20 @@ import { ROOT } from '../src/config';
 import { tradingCfg } from './helpers';
 
 const PASSWORD = 'correct horse battery';
+/** A stand-in for api.telegram.org: records calls; `tgUpdates` is what getUpdates returns. */
+const tgCalls: { method: string; body: Record<string, unknown> }[] = [];
+let tgUpdates: unknown[] = [];
+async function fakeTelegram(url: string, init?: { body?: string }) {
+  const method = url.split('/').pop()!;
+  const token = url.split('/bot')[1]!.split('/')[0]!;
+  const body = init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+  tgCalls.push({ method, body });
+  const reply = (result: unknown, ok = true, status = 200) => ({ ok: ok && status === 200, status, json: async () => (ok ? { ok: true, result } : { ok: false, description: 'Unauthorized' }) });
+  if (!token.startsWith('123456789:')) return reply(null, false, 401);
+  if (method === 'getMe') return reply({ username: 'AbhiAlgoBot' });
+  if (method === 'getUpdates') return reply(tgUpdates);
+  return reply({ message_id: 1 });
+}
 const OPEN = new Date('2026-11-06T05:00:00Z'); // Fri 10:30 IST
 const CLOSED = new Date('2026-11-07T05:00:00Z'); // Saturday
 
@@ -68,7 +82,7 @@ async function setup(opts: { mode?: 'paper' | 'live'; now?: Date } = {}) {
   const control = new ControlService({ root: ROOT, engineLock: lock, engineStopRequest: join(dir, 'stop-request'), jobsLog: join(dir, 'jobs') }, { tradingMode: opts.mode ?? 'paper', spawn, stopTimeoutMs: 50 });
   const deps: RouteDeps = {
     files, backtestResult: join(dir, 'bt.json'), tradingConfig: tradingCfg, env: { TRADING_MODE: opts.mode ?? 'paper' }, quotes: async () => [],
-    control, manualOrdersDir: join(dir, 'orders'), activeStrategyFile: join(dir, 'active.json'), strategyLabFile: join(dir, 'lab.json'), activeProfileFile: join(dir, 'profile.json'), intradayStateFile: join(dir, 'intraday.json'), now: () => opts.now ?? OPEN,
+    control, manualOrdersDir: join(dir, 'orders'), activeStrategyFile: join(dir, 'active.json'), strategyLabFile: join(dir, 'lab.json'), activeProfileFile: join(dir, 'profile.json'), intradayStateFile: join(dir, 'intraday.json'), alertsFile: join(dir, 'alerts.json'), telegramFetch: (u: string, i?: { body?: string }) => fakeTelegram(u, i), now: () => opts.now ?? OPEN,
   };
   const app = createApp({
     db: pool, users, sessions: new SessionRepo(pool, 3_600_000), logs: new SystemLogRepo(pool), allowedOrigins: ['http://localhost:5173'], cookieSecure: false, trustProxy: false,
@@ -436,5 +450,38 @@ describe('intraday trades on the website', () => {
     expect(v.realizedToday).toBe(450);
     expect(v.tradesToday).toBe(2);
     expect(v.settings.allocationPct).toBe(0.2);
+  });
+});
+
+describe('phone alerts (Telegram)', () => {
+  const TOKEN = '123456789:AAHfakeTokenForTestsOnly_abcdefghijk';
+  it('saves the bot, connects the chat, sends a test, never shows or logs the token', async () => {
+    tgCalls.length = 0;
+    tgUpdates = [];
+    const s = await setup();
+    const owner = await s.signIn('owner');
+    expect(((await (await owner.get('/api/alerts')).json()) as { telegram: { configured: boolean } }).telegram.configured).toBe(false);
+    expect((await owner.post('/api/control/alerts/telegram', { token: 'hello' })).status).toBe(400);
+    expect((await owner.post('/api/control/alerts/telegram', { token: '999999999:AAHwrongTokenForTestsOnly_abcdefghij' })).status).toBe(400); // Telegram refuses it
+    const saved = await owner.post('/api/control/alerts/telegram', { token: TOKEN });
+    expect(saved.status).toBe(200);
+    const view = JSON.stringify(await saved.json());
+    expect(view).toContain('AbhiAlgoBot');
+    expect(view).not.toContain(TOKEN);
+    // Not connected until the owner presses Start in Telegram.
+    expect((await owner.post('/api/control/alerts/connect', {})).status).toBe(409);
+    tgUpdates = [{ message: { chat: { id: 4242, type: 'private' } } }];
+    const conn = (await (await owner.post('/api/control/alerts/connect', {})).json()) as { telegram: { connected: boolean } };
+    expect(conn.telegram.connected).toBe(true);
+    expect(tgCalls.at(-1)).toMatchObject({ method: 'sendMessage', body: { chat_id: '4242' } });
+    expect((await owner.post('/api/control/alerts/test', {})).status).toBe(200);
+    expect(String(tgCalls.at(-1)!.body.text)).toMatch(/Test alert/);
+    const friend = await s.signIn('friend');
+    expect((await friend.post('/api/control/alerts/off', {})).status).toBe(403);
+    expect(JSON.stringify(await (await friend.get('/api/alerts')).json())).not.toContain(TOKEN);
+    expect((await owner.post('/api/control/alerts/off', {})).status).toBe(200);
+    expect(((await (await owner.get('/api/alerts')).json()) as { telegram: { configured: boolean } }).telegram.configured).toBe(false);
+    const logged = (await s.pool.query('SELECT * FROM system_logs')).rows.map((r: unknown) => JSON.stringify(r)).join('\n');
+    expect(logged).not.toContain(TOKEN);
   });
 });

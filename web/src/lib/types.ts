@@ -255,3 +255,15 @@ export interface StrategiesView {
   canControl: boolean;
   tradingMode: 'paper' | 'live';
 }
+
+export type ActivityTag = 'SCAN' | 'SIGNAL' | 'BUY' | 'SHORT' | 'SELL' | 'COVER' | 'TARGET' | 'STOP' | 'RISK' | 'WARN' | 'ERROR' | 'INFO';
+export interface ActivityEvent {
+  time: string;
+  tag: ActivityTag;
+  text: string;
+  intraday: boolean;
+  trade: boolean;
+}
+export interface AlertsView {
+  telegram: { configured: boolean; connected: boolean; botName: string | null };
+}

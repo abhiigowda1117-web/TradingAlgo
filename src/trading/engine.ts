@@ -7,6 +7,7 @@ import { loadWatchlist, type Watchlist } from '../study/watchlist';
 import type { Candle, Side } from '../types';
 import { readJson, writeJsonAtomic } from '../util/fs';
 import { log } from '../util/log';
+import { tradeAlertText } from '../notify/telegram';
 import { daysBetween, hhmm, isNseOpen, istParts, sleep } from '../util/time';
 import { TERMINAL, toTick, type Broker, type OrderRequest, type OrderSnapshot, type OrderStatus } from './brokers/broker';
 import { isAuthError, isDefiniteRejection } from './brokers/errors';
@@ -133,6 +134,8 @@ export interface EngineDeps {
   now?: () => Date;
   /** Wait between order-status polls; injectable so tests run instantly. */
   wait?: (ms: number) => Promise<void>;
+  /** Phone alerts (Telegram): called with a short message for every fill and the daily summary. */
+  alert?: (text: string) => void;
   /** The intraday desk, run after every engine check (paper only). */
   intraday?: { tick(): Promise<void> };
   /** NIFTY 50 daily candles, for the market filter. Without it the market filter is skipped. */
@@ -189,6 +192,10 @@ export class Engine {
   private recordTrade(t: Record<string, unknown>) {
     mkdirSync(dirname(this.d.paths.trades), { recursive: true });
     appendFileSync(this.d.paths.trades, JSON.stringify({ time: this.now().toISOString(), broker: this.d.broker.name, ...t }) + '\n');
+    if (this.d.alert) {
+      const name = t.manual ? 'Manual (website)' : STRATEGIES.find((s) => s.id === t.strategy)?.name;
+      this.d.alert(tradeAlertText(t, name));
+    }
   }
 
   // ---------------------------------------------------------------- main loop
@@ -1009,6 +1016,7 @@ export class Engine {
       }
     }
     const label = STRATEGIES.find((x) => x.id === active)?.name ?? active;
+    this.d.alert?.(`📊 Daily check (${label}): ${checked} of ${wl.entries.length} watchlist stocks checked, ${bought} bought.`);
     log.info(
       `Daily check done (${label}): ${checked} of ${wl.entries.length} watchlist stocks checked, ${bought} bought${full ? `; stopped at the limit of ${risk.maxOpenPositions} open positions` : ''}.` +
         (noSignal.length ? ` No buy signal today: ${noSignal.slice(0, 10).join('; ')}${noSignal.length > 10 ? `; +${noSignal.length - 10} more` : ''}.` : ''),

@@ -12,6 +12,8 @@ import { readActiveStrategy, writeActiveStrategy } from '../trading/activeStrate
 import { STRATEGIES } from '../trading/strategy';
 import { isStrategyName } from '../trading/strategyIds';
 import { readActiveProfile, writeActiveProfile } from '../study/activeProfile';
+import { isBotToken, readAlerts, sendAlert, telegram, writeAlerts, type FetchFn } from '../notify/telegram';
+import { readActivity } from './services/activity';
 import { isProfileId, PROFILES_INFO } from '../study/profiles';
 import { existsSync, readFileSync } from 'node:fs';
 import type { AutoStudyStatus } from './services/autoStudy';
@@ -57,6 +59,10 @@ export interface RouteDeps {
   strategyLabFile?: string;
   /** Stock-picking style (Buffett, Graham, ...) the company study uses to build the watchlist. */
   activeProfileFile?: string;
+  /** Phone alert settings (Telegram bot); the token never leaves the server. */
+  alertsFile?: string;
+  /** For tests: replaces the network call to Telegram. */
+  telegramFetch?: FetchFn;
   /** The intraday desk's state file (open intraday trades). */
   intradayStateFile?: string;
   /** Status of the automatic daily analysis, when it is switched on. */
@@ -95,7 +101,17 @@ const asHttp = <T>(f: () => T): T => {
  * State-changing website actions. Paper only: the engine is started without --live, buy and sell
  * requests are carried out by the engine under every risk rule, and only while it runs in market hours.
  */
+/** Alert settings as the website may see them: never the token. */
+function alertsView(file: string) {
+  const t = readAlerts(file).telegram;
+  return { telegram: { configured: Boolean(t?.token), connected: Boolean(t?.token && t.chatId), botName: t?.botName ?? null } };
+}
+
 export function apiActions(d: RouteDeps): ApiActions {
+  const alertsFile = () => {
+    if (!d.alertsFile) throw new HttpError(503, 'Phone alerts are not available on this server');
+    return d.alertsFile;
+  };
   const control = () => {
     if (!d.control) throw new HttpError(503, 'Controls are not available on this server');
     return d.control;
@@ -121,6 +137,49 @@ export function apiActions(d: RouteDeps): ApiActions {
       if (d.env.TRADING_MODE === 'live') throw new HttpError(403, 'The stock-picking style can be changed from the website in paper trading only.');
       if (!isProfileId(b.id)) throw new HttpError(400, 'Unknown stock-picking style');
       return writeActiveProfile(d.activeProfileFile, b.id, s.username, d.now?.() ?? new Date());
+    },
+    '/api/control/alerts/telegram': async (b) => {
+      const file = alertsFile();
+      const token = typeof b.token === 'string' ? b.token.trim() : '';
+      if (!isBotToken(token)) throw new HttpError(400, 'That does not look like a Telegram bot token (it looks like 1234567890:AAH...). Copy it from @BotFather.');
+      let me: { username?: string };
+      try {
+        me = (await telegram(token, 'getMe', {}, d.telegramFetch)) as { username?: string };
+      } catch (e) {
+        throw new HttpError(400, `Telegram did not accept the token (${(e as Error).message}).`);
+      }
+      writeAlerts(file, { telegram: { token, botName: me.username } });
+      return alertsView(file);
+    },
+    '/api/control/alerts/connect': async () => {
+      const file = alertsFile();
+      const t = readAlerts(file).telegram;
+      if (!t?.token) throw new HttpError(409, 'Save your bot token first.');
+      let updates: { message?: { chat?: { id?: number; type?: string } } }[];
+      try {
+        updates = (await telegram(t.token, 'getUpdates', { limit: 50 }, d.telegramFetch)) as typeof updates;
+      } catch (e) {
+        throw new HttpError(502, (e as Error).message);
+      }
+      const chat = [...updates].reverse().find((u) => u.message?.chat?.type === 'private' && u.message.chat.id !== undefined)?.message?.chat;
+      if (!chat) throw new HttpError(409, `Open your bot${t.botName ? ` @${t.botName}` : ''} in Telegram, press Start (or send it any message), then press Connect again.`);
+      writeAlerts(file, { telegram: { ...t, chatId: String(chat.id) } });
+      await sendAlert(file, '✅ AlgoTrade phone alerts are connected. You will get a message for every paper trade.', d.telegramFetch).catch(() => undefined);
+      return alertsView(file);
+    },
+    '/api/control/alerts/test': async () => {
+      const file = alertsFile();
+      try {
+        if (!(await sendAlert(file, '🔔 Test alert from AlgoTrade. Alerts are working.', d.telegramFetch))) throw new HttpError(409, 'Alerts are not connected yet.');
+      } catch (e) {
+        if (e instanceof HttpError) throw e;
+        throw new HttpError(502, (e as Error).message);
+      }
+      return { sent: true };
+    },
+    '/api/control/alerts/off': () => {
+      writeAlerts(alertsFile(), {});
+      return alertsView(alertsFile());
     },
     '/api/control/order': (b, s) => {
       if (!d.manualOrdersDir) throw new HttpError(503, 'Paper orders are not available on this server');
@@ -218,6 +277,8 @@ export function apiRoutes(d: RouteDeps): ApiRoutes {
 
   return {
     '/api/control': (_q, s) => controlView(d, s.canControl !== false),
+    '/api/alerts': () => (d.alertsFile ? alertsView(d.alertsFile) : { telegram: { configured: false, connected: false, botName: null } }),
+    '/api/activity': () => readActivity(d.files.engineLog, 150),
     '/api/intraday': async () => {
       const cfg = intradaySettings(d.tradingConfig.intraday);
       const today = istParts(now()).date;

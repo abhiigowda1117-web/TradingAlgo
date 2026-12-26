@@ -82,6 +82,10 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 /** First-run account creation is only offered to the person at the computer running the site. */
 const atThisComputer = (req: IncomingMessage) =>
   LOOPBACK.has(req.socket.remoteAddress ?? '') && ['localhost', '127.0.0.1', '[::1]'].includes(hostname(String(req.headers.host ?? '')));
+/** Hides secrets (bot tokens, passwords, codes) before a request body is written to the system log. */
+export function redactBody(body: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(body).map(([k, v]) => [k, /token|secret|password|code|key/i.test(k) ? '***' : v]));
+}
 /** Constant-time comparison of the setup code. */
 const codeMatches = (given: unknown, expected: string | undefined) => Boolean(expected) && typeof given === 'string' && safeEqual(given.trim(), expected!);
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
@@ -286,7 +290,7 @@ export function createApp(d: AppDeps): Server {
         if (session.canControl === false) throw new HttpError(403, 'This account is view-only. Only the owner can control the engine or place paper orders.');
         const body = await readJson(req);
         const result = await action(body, session);
-        await d.logs.write('info', 'control', `${path} by ${session.username}`, { body }).catch(() => undefined);
+        await d.logs.write('info', 'control', `${path} by ${session.username}`, { body: redactBody(body) }).catch(() => undefined);
         return send(res, 200, result);
       }
 

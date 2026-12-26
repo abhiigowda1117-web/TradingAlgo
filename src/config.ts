@@ -27,6 +27,7 @@ export const paths = {
   engineWanted: resolve(ROOT, 'data/engine.wanted'),
   intradayState: resolve(ROOT, 'data/intraday.json'),
   universeCache: resolve(ROOT, 'data/universe.json'),
+  alerts: resolve(ROOT, 'data/alerts.json'),
   presets: resolve(ROOT, 'data/presets-applied.json'),
   strategyLab: resolve(ROOT, 'data/backtests/lab.json'),
   engineLock: resolve(ROOT, 'data/engine.lock'),

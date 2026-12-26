@@ -1,3 +1,4 @@
+import { PhoneAlerts } from '../components/PhoneAlerts';
 import { Badge, Card, ErrorBox, Loading, PageHeader } from '../components/ui';
 import { inr } from '../lib/format';
 import type { Settings as S } from '../lib/types';
@@ -21,6 +22,7 @@ export function Settings() {
       {error && <ErrorBox message={error} />}
       {!data ? <Loading /> : (
         <div className="grid gap-4 lg:grid-cols-2">
+          <PhoneAlerts />
           <Card title="Account and data">
             <dl className="space-y-2 text-sm">
               <div className="flex justify-between"><dt className="text-slate-400">Trading mode</dt><dd><Badge color={data.tradingMode === 'paper' ? 'blue' : 'red'}>{data.tradingMode.toUpperCase()}</Badge></dd></div>

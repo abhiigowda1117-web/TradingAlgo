@@ -5,7 +5,8 @@ import { appendFileSync } from 'node:fs';
 import { loadWatchlist } from '../study/watchlist';
 import { PaperBroker } from '../trading/brokers/paperBroker';
 import { Engine } from '../trading/engine';
-import { IntradayDesk, intradaySettings } from '../trading/intraday';
+import { alertSender, tradeAlertText } from '../notify/telegram';
+import { INTRADAY_STRATEGIES, IntradayDesk, intradaySettings } from '../trading/intraday';
 import { acquireLock, clearStopRequest } from '../trading/runLock';
 import { log, setLogFile } from '../util/log';
 import { istParts, sleep } from '../util/time';
@@ -38,6 +39,8 @@ const market = marketData(env, cfg);
 // NIFTY 50 for the market filter (Yahoo ^NSEI, read-only market data).
 const indexData = new YahooData();
 const theBroker = broker(env, cfg, market);
+// Phone alerts (Telegram), set up on the website's Settings page; nothing is sent until then.
+const alert = alertSender(paths.alerts, (m) => log.warn(m));
 // The intraday desk (Fibonacci + 20 EMA, Camarilla pivots, 9:30 opening range): PAPER ONLY.
 let intraday: IntradayDesk | undefined;
 const engine: Engine = new Engine({
@@ -47,6 +50,7 @@ const engine: Engine = new Engine({
   paths: { ...paths, stopRequest: paths.engineStopRequest },
   index: (from, to) => indexData.getTickerCandles('^NSEI', from, to),
   intraday: { tick: async () => intraday?.tick() },
+  alert,
 });
 const intradayCfg = intradaySettings(cfg.intraday);
 if (intradayCfg.enabled && theBroker instanceof PaperBroker) {
@@ -62,7 +66,10 @@ if (intradayCfg.enabled && theBroker instanceof PaperBroker) {
     ltp: (symbols) => market.getLtp(symbols),
     equity: async () => (await engine.equity()).equity,
     book: (amount) => paper.bookPnl(amount),
-    record: (t) => appendFileSync(paths.trades, JSON.stringify({ time: new Date().toISOString(), broker: 'paper', ...t }) + '\n'),
+    record: (t) => {
+      appendFileSync(paths.trades, JSON.stringify({ time: new Date().toISOString(), broker: 'paper', ...t }) + '\n');
+      alert(tradeAlertText(t, INTRADAY_STRATEGIES.find((s) => s.id === t.strategy)?.name));
+    },
     killSwitch: () => engine.killSwitch(),
     blocked: () => (engine.state.haltedOn === istParts(new Date()).date ? 'daily loss limit reached' : undefined),
     log,
