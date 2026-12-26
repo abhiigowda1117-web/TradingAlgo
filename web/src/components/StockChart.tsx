@@ -98,9 +98,38 @@ function compute(bars: Bar[], on: Set<IndKey>, intraday: boolean) {
 /** Line data with whitespace where the indicator is undefined, so every pane has one point per bar. */
 const toLine = (bars: Bar[], values: Series) => bars.map((b, i) => (values[i] === null || values[i] === undefined ? { time: b.time as Time } : { time: b.time as Time, value: values[i]! }));
 
-export function StockChart({ symbol }: { symbol: string }) {
-  const [iv, setIv] = useState<Interval>('1d');
-  const [range, setRange] = useState('1Y');
+/** A horizontal price line drawn on the chart, e.g. a trade's entry, stop-loss or target. */
+export interface ChartLevel {
+  price: number;
+  color: string;
+  title: string;
+}
+/** A trade shown on the chart: an arrow at the candle where it happened. */
+export interface ChartMarker {
+  time: string; // ISO timestamp of the fill
+  side: 'buy' | 'sell';
+  text: string;
+}
+const IST_SECONDS = 19_800;
+
+/** Places each marker on the candle it happened in (the latest candle starting at or before it). */
+function snapMarkers(bars: Bar[], markers: ChartMarker[], intraday: boolean) {
+  if (!bars.length) return [];
+  const key = (iso: string) => (intraday ? Math.floor(Date.parse(iso) / 1000) + IST_SECONDS : new Date(Date.parse(iso) + IST_SECONDS * 1000).toISOString().slice(0, 10));
+  const out: { time: Time; position: 'belowBar' | 'aboveBar'; color: string; shape: 'arrowUp' | 'arrowDown'; text: string }[] = [];
+  for (const m of markers) {
+    const k = key(m.time);
+    let hit: Bar | undefined;
+    for (const b of bars) if (b.time <= k) hit = b;
+    if (!hit) continue;
+    out.push({ time: hit.time as Time, position: m.side === 'buy' ? 'belowBar' : 'aboveBar', color: m.side === 'buy' ? UP : DOWN, shape: m.side === 'buy' ? 'arrowUp' : 'arrowDown', text: m.text });
+  }
+  return out.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+}
+
+export function StockChart({ symbol, levels = [], markers = [], interval: startInterval }: { symbol: string; levels?: ChartLevel[]; markers?: ChartMarker[]; interval?: '5m' | '15m' | '1d' }) {
+  const [iv, setIv] = useState<Interval>(startInterval ?? '1d');
+  const [range, setRange] = useState(startInterval === '5m' ? '1D' : startInterval === '15m' ? '5D' : '1Y');
   const [type, setType] = useState<ChartType>('candles');
   const [on, setOn] = useState<Set<IndKey>>(() => new Set<IndKey>(['vol']));
   const [tool, setTool] = useState<Tool>('cursor');
@@ -208,6 +237,10 @@ export function StockChart({ symbol }: { symbol: string }) {
       }
     }
 
+    // The trade's own levels (entry, stop-loss, target) and its fills.
+    for (const lv of levels) price.createPriceLine({ price: lv.price, color: lv.color, lineWidth: 2, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: lv.title });
+    if (markers.length) price.setMarkers(snapMarkers(bars, markers, intraday));
+
     // Lower panes, each with one point per bar so the time scales line up by index.
     const subs: { chart: IChartApi; series: ISeriesApi<SeriesType>; values: Series }[] = [];
     if (hasRsi && calc.rsi && rsiBox.current) {
@@ -304,7 +337,7 @@ export function StockChart({ symbol }: { symbol: string }) {
       view.current.range = main.timeScale().getVisibleLogicalRange();
       for (const c of all) c.remove();
     };
-  }, [bars, calc, type, log, drawings, iv, range, symbol, intraday, onKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [bars, calc, type, log, drawings, iv, range, symbol, intraday, onKey, JSON.stringify(levels), JSON.stringify(markers)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickInterval = (k: Interval) => {
     const s = INTERVALS.find((i) => i.key === k)!;

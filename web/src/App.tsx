@@ -4,6 +4,7 @@ import { Loading } from './components/ui';
 import { AuthProvider, useAuth } from './lib/auth';
 import { Backtest } from './pages/Backtest';
 import { Buffett } from './pages/Buffett';
+import { Desk } from './pages/Desk';
 import { Strategies } from './pages/Strategies';
 import { Dashboard } from './pages/Dashboard';
 import { Engine } from './pages/Engine';
@@ -30,7 +31,8 @@ export function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route element={<Protected />}>
-            <Route path="/" element={<Dashboard />} />
+            <Route path="/" element={<Desk />} />
+            <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/research" element={<Research />} />
             <Route path="/buffett" element={<Buffett />} />
             <Route path="/watchlist" element={<Watchlist />} />

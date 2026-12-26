@@ -9,6 +9,9 @@ export interface Position {
   protection: string;
   protectedStop?: number;
   exitReason?: string;
+  initialStop?: number;
+  strategy?: string;
+  manual?: boolean;
   last: number | null;
   value: number | null;
   pnl: number | null;
@@ -266,4 +269,10 @@ export interface ActivityEvent {
 }
 export interface AlertsView {
   telegram: { configured: boolean; connected: boolean; botName: string | null };
+}
+
+export interface EquityView {
+  start: number;
+  points: { time: string; equity: number }[];
+  trades: { time: string; symbol: string; side: string; qty: number | null; price: number | null; pnl: number | null; strategyName?: string; intraday?: boolean }[];
 }

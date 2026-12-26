@@ -81,6 +81,9 @@ export interface EngineView {
     protection: string;
     protectedStop?: number;
     exitReason?: string;
+    initialStop?: number;
+    strategy?: string;
+    manual?: boolean;
   }[];
   openOrders: { id: string; kind: string; side: string; qty: number; symbol: string; status: string; brokerStatus?: string }[];
   dayStartEquity: number | null;
@@ -114,6 +117,9 @@ export function readEngineView(f: EngineFiles, now: Date, aliveWithinSeconds: nu
       protection: p.protection,
       protectedStop: p.protectedStop,
       exitReason: p.exitReason,
+      initialStop: p.initialStop,
+      strategy: p.strategy,
+      manual: p.manual,
     })),
     openOrders: Object.values(s?.intents ?? {})
       .filter((i) => !FINAL.has(i.status))

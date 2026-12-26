@@ -1,7 +1,7 @@
 import { loadWatchlist } from '../study/watchlist';
 import type { ChartYahooInterval, QuoteSnapshot } from '../research/companyUpdate';
 import type { Candle } from '../research/types';
-import { describeQuotes, type PriceSourceInfo } from './services/prices';
+import { describeQuotes, type DepthView, type PriceSourceInfo } from './services/prices';
 import { LARGE_CAPS, marketMovers, marketOverview, sessionStatus, type MarketMovers, type MarketOverview } from '../research/market';
 import type { ResearchReport } from '../research/research';
 import type { ResearchRepo } from './db/repositories';
@@ -59,6 +59,10 @@ export interface RouteDeps {
   strategyLabFile?: string;
   /** Stock-picking style (Buffett, Graham, ...) the company study uses to build the watchlist. */
   activeProfileFile?: string;
+  /** Market depth for the Live Desk's order book (Zerodha Kite only). */
+  depth?: (symbol: string) => Promise<DepthView>;
+  /** The engine's account-value history (data/equity.jsonl), for the live equity curve. */
+  equityFile?: string;
   /** Phone alert settings (Telegram bot); the token never leaves the server. */
   alertsFile?: string;
   /** For tests: replaces the network call to Telegram. */
@@ -277,6 +281,24 @@ export function apiRoutes(d: RouteDeps): ApiRoutes {
 
   return {
     '/api/control': (_q, s) => controlView(d, s.canControl !== false),
+    '/api/depth': async (q) => {
+      const symbol = (q.get('symbol') ?? '').trim().toUpperCase();
+      if (!PEER_SYMBOL.test(symbol)) throw new HttpError(400, 'symbol must be an NSE symbol such as INFY');
+      if (!d.depth) return { available: false, symbol, reason: 'The order book is not available on this server.' };
+      return d.depth(symbol);
+    },
+    '/api/equity': () => {
+      const capital = Number(d.env.PAPER_CAPITAL);
+      const start = Number.isFinite(capital) && capital > 0 ? capital : d.tradingConfig.backtest.initialCapital;
+      const points = (d.equityFile ? recentTrades(d.equityFile, 5000).reverse() : [])
+        .filter((p) => typeof p.time === 'string' && typeof p.equity === 'number' && Number.isFinite(p.equity))
+        .map((p) => ({ time: String(p.time), equity: Number(p.equity) }));
+      const trades = dashboardTrades(d.files, 500)
+        .filter((t) => t.price !== null)
+        .reverse()
+        .map((t) => ({ time: t.time, symbol: t.symbol, side: t.side, qty: t.qty, price: t.price, pnl: t.pnl, strategyName: t.strategyName, intraday: t.intraday }));
+      return { start, points, trades };
+    },
     '/api/alerts': () => (d.alertsFile ? alertsView(d.alertsFile) : { telegram: { configured: false, connected: false, botName: null } }),
     '/api/activity': () => readActivity(d.files.engineLog, 150),
     '/api/intraday': async () => {

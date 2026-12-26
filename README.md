@@ -143,6 +143,23 @@ Profit or loss after charges goes into the paper cash. Prices come from Yahoo Fi
 
 **Money:** daily holdings use up to 70% and intraday trades up to 20%, about **90%** in total (`risk.maxTotalExposurePct` + `intraday.allocationPct`, which the settings check caps at 90%). All of these are in `config/trading.json` (`intraday`). The Strategy Lab compares the daily strategy with the NIFTY 50. Free 5-minute history covers only about 60 days, so the intraday strategies are not backtested.
 
+### Live Desk (home page)
+The first page shows the whole desk on one screen, laid out like the trading desk in the reviewed video:
+- **Portfolio:** total P&L, win rate, best trade, fall from peak, and the account's growth curve with a dot for every closed trade. The engine records the account value every 15 minutes in `data/equity.jsonl`.
+- **Chart** of the selected stock (holding, intraday trade or watchlist), with the trade's entry, stop-loss (SL) and target (TP) lines and buy/sell arrows.
+- **Order book:** the 5 best bids and offers, buy/sell pressure and the last trade. This needs Zerodha Kite (`WEB_MARKET_DATA=kite`); Yahoo Finance has no order book.
+- **Activity log:** live, colour-coded SCAN, SIGNAL, BUY, SHORT, TARGET, STOP and RISK events.
+- **Positions, open orders and recent trades.**
+
+**Alerts:**
+- **Phone alerts (Telegram, free):** Settings → Phone alerts. Create a bot with @BotFather, paste its token, press Start in Telegram, then Connect. You get a message for every paper fill and the daily summary. The token stays in `data/alerts.json`.
+- **On-screen pop-ups** appear on any page for every trade, and as browser notifications once allowed.
+
+**Intraday checks from the video:**
+- Every intraday signal needs a volume spike: the candle's volume at least 2x the recent average (`intraday.minVolumeRatio`).
+- It also needs the NIFTY 50 moving the same way today (`intraday.marketFilter`).
+- The video's own 4 rules are a fourth intraday strategy, "15-minute breakout + volume", with a 1.5% stop and a +2.5% target, but without its 20x leverage or all-in compounding.
+
 ### Control everything from the website (paper trading only)
 No terminal needed once the site is running:
 - **Trading Engine** page: **Start engine** / **Stop engine**, and the kill switch (**Normal**, **Pause new buys**, **Sell everything & stop**), plus the engine's live log. Only one engine can run at a time (`data/engine.lock`), whether started here or with `npm run trade`; a second one refuses to start.

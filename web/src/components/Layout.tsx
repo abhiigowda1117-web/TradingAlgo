@@ -9,7 +9,8 @@ import { MarketPulse } from './MarketPulse';
 import { Badge } from './ui';
 
 export const NAV = [
-  { to: '/', label: 'Dashboard', icon: 'dashboard' },
+  { to: '/', label: 'Live Desk', icon: 'desk' },
+  { to: '/dashboard', label: 'Market Dashboard', icon: 'dashboard' },
   { to: '/research', label: 'Company Research', icon: 'research' },
   { to: '/buffett', label: "Buffett's Strategy", icon: 'buffett' },
   { to: '/watchlist', label: 'Market Watchlist', icon: 'watchlist' },

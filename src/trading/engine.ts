@@ -112,6 +112,8 @@ export interface EngineState {
 }
 
 export interface EnginePaths {
+  /** Optional: account value every 15 minutes in market hours, for the live equity curve. */
+  equityHistory?: string;
   watchlist: string;
   state: string;
   trades: string;
@@ -212,6 +214,7 @@ export class Engine {
       }
       try {
         const result = await this.tick();
+        if (result === 'ok') await this.snapshotEquity();
         if (this.d.intraday) {
           try {
             await this.d.intraday.tick();
@@ -233,6 +236,24 @@ export class Engine {
       }
       // Wait in one-second steps so a stop request is noticed quickly.
       for (let s = 0; s < this.d.cfg.engine.pollSeconds && !this.stopWanted(); s++) await this.wait(1000);
+    }
+  }
+
+  private lastSnapshot = 0;
+  /** Appends the account value to the equity history at most every 15 minutes (market hours only). */
+  async snapshotEquity(force = false): Promise<void> {
+    const file = this.d.paths.equityHistory;
+    if (!file) return;
+    const now = this.now().getTime();
+    if (!force && now - this.lastSnapshot < 15 * 60_000) return;
+    try {
+      const { equity, cash } = await this.equity();
+      if (!isPositive(equity)) return;
+      this.lastSnapshot = now;
+      mkdirSync(dirname(file), { recursive: true });
+      appendFileSync(file, JSON.stringify({ time: this.now().toISOString(), equity: Math.round(equity * 100) / 100, cash: Math.round(cash * 100) / 100 }) + '\n');
+    } catch (e) {
+      log.warn(`Could not record the account value: ${(e as Error).message}`);
     }
   }
 

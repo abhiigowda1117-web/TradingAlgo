@@ -485,3 +485,20 @@ describe('phone alerts (Telegram)', () => {
     expect(logged).not.toContain(TOKEN);
   });
 });
+
+describe('Live Desk data', () => {
+  it('equity curve with the trades on it; the order book explains that it needs Kite', async () => {
+    const s = await setup();
+    writeFileSync(join(s.dir, 'trades.jsonl'), [JSON.stringify({ time: '2026-12-22T09:40:00Z', symbol: 'ITC', side: 'BUY', qty: 10, price: 400, strategy: 'ema548' }), JSON.stringify({ time: '2026-12-23T09:40:00Z', symbol: 'ITC', side: 'SELL', qty: 10, price: 410, pnl: 100 })].join('\n') + '\n');
+    const owner = await s.signIn('owner');
+    const eq = (await (await owner.get('/api/equity')).json()) as { start: number; points: unknown[]; trades: { symbol: string; strategyName: string; pnl: number | null }[] };
+    expect(eq.start).toBe(tradingCfg.backtest.initialCapital);
+    expect(eq.trades.map((t) => t.pnl)).toEqual([null, 100]); // oldest first
+    expect(eq.trades[1]!.strategyName).toBe('EMA 5/48 + RSI + MACD');
+    const depth = (await (await owner.get('/api/depth?symbol=ITC')).json()) as { available: boolean; reason: string };
+    expect(depth.available).toBe(false);
+    expect((await owner.get('/api/depth?symbol=bad%20sym')).status).toBe(400);
+    const activity = await owner.get('/api/activity');
+    expect(activity.status).toBe(200);
+  });
+});

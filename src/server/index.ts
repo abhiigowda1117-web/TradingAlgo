@@ -138,6 +138,8 @@ const routeDeps: RouteDeps = {
   activeProfileFile: paths.activeProfile,
   intradayStateFile: paths.intradayState,
   alertsFile: paths.alerts,
+  equityFile: paths.equityHistory,
+  depth: (symbol) => prices.depth(symbol),
 };
 
 const app = createApp({

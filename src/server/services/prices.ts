@@ -1,6 +1,10 @@
 import type { ChartYahooInterval, QuoteSnapshot } from '../../research/companyUpdate';
 import type { Candle } from '../../research/types';
-import { aggregateCandles, KiteError, kiteToSnapshot, yahooToKite, type KiteInterval, type KitePrices } from './kitePrices';
+import { aggregateCandles, KiteError, kiteToSnapshot, yahooToKite, type KiteDepthLevel, type KiteInterval, type KitePrices, type KiteQuote } from './kitePrices';
+
+export type DepthView =
+  | { available: false; symbol: string; reason: string }
+  | { available: true; symbol: string; bids: KiteDepthLevel[]; asks: KiteDepthLevel[]; last: { price: number; quantity: number | null; time: string | null }; totalBuy: number | null; totalSell: number | null; at: string };
 
 /**
  * Where the website's prices come from. With Zerodha Kite switched on (WEB_MARKET_DATA=kite plus a valid
@@ -44,6 +48,29 @@ export class PriceService {
 
   get kiteEnabled() {
     return this.kite !== null;
+  }
+
+  /** Market depth (5 best bids and offers) and the last trade, from Zerodha Kite only. */
+  async depth(symbol: string): Promise<DepthView> {
+    if (!this.kite) return { available: false, symbol, reason: 'The order book needs live data from Zerodha Kite (Kite Connect, about ₹500 a month). Yahoo Finance has no order book.' };
+    const key = `NSE:${symbol}`;
+    let q: KiteQuote | undefined;
+    try {
+      q = (await this.kite.quote([key]))[key];
+    } catch (e) {
+      return { available: false, symbol, reason: `Zerodha Kite: ${(e as Error).message}` };
+    }
+    if (!q?.depth) return { available: false, symbol, reason: 'Zerodha Kite returned no order book for this stock.' };
+    return {
+      available: true,
+      symbol,
+      bids: q.depth.buy.filter((l) => l.quantity > 0),
+      asks: q.depth.sell.filter((l) => l.quantity > 0),
+      last: { price: q.last_price, quantity: q.last_quantity ?? null, time: q.last_trade_time ?? null },
+      totalBuy: q.buy_quantity ?? null,
+      totalSell: q.sell_quantity ?? null,
+      at: new Date().toISOString(),
+    };
   }
 
   /**

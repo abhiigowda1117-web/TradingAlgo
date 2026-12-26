@@ -129,3 +129,18 @@ describe('the same protection in the backtests (Strategy Lab)', () => {
     expect(blocked.protectedDays.market).toBeGreaterThan(500);
   });
 });
+
+describe('live equity curve', () => {
+  it('records the account value at most every 15 minutes', async () => {
+    const f = fixture({ symbols: ['AAA'] });
+    const file = join(f.dir, 'equity.jsonl');
+    const e = new Engine({ broker: f.broker, market: f.market, cfg: f.cfg, paths: { ...f.paths, equityHistory: file }, now: () => f.clock, wait: async () => {} });
+    await e.snapshotEquity();
+    await e.snapshotEquity(); // too soon
+    f.clock = new Date(f.clock.getTime() + 16 * 60_000);
+    await e.snapshotEquity();
+    const lines = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { equity: number });
+    expect(lines).toHaveLength(2);
+    expect(lines[0]!.equity).toBeCloseTo(500_000);
+  });
+});

@@ -28,6 +28,17 @@ export interface KiteQuote {
   last_price: number;
   volume?: number;
   ohlc?: { open: number; high: number; low: number; close: number };
+  last_quantity?: number;
+  buy_quantity?: number;
+  sell_quantity?: number;
+  /** Five best bids and offers (Kite "full" quote). */
+  depth?: { buy: KiteDepthLevel[]; sell: KiteDepthLevel[] };
+}
+
+export interface KiteDepthLevel {
+  price: number;
+  quantity: number;
+  orders: number;
 }
 
 export type KiteInterval = 'minute' | '5minute' | '15minute' | '30minute' | '60minute' | 'day';

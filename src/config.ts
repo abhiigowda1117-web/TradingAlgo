@@ -28,6 +28,7 @@ export const paths = {
   intradayState: resolve(ROOT, 'data/intraday.json'),
   universeCache: resolve(ROOT, 'data/universe.json'),
   alerts: resolve(ROOT, 'data/alerts.json'),
+  equityHistory: resolve(ROOT, 'data/equity.jsonl'),
   presets: resolve(ROOT, 'data/presets-applied.json'),
   strategyLab: resolve(ROOT, 'data/backtests/lab.json'),
   engineLock: resolve(ROOT, 'data/engine.lock'),
