@@ -444,7 +444,7 @@ describe('intraday trades on the website', () => {
     writeFileSync(join(s.dir, 'trades.jsonl'), [JSON.stringify({ time: '2026-11-06T04:20:00.000Z', symbol: 'TCS', side: 'SELL', qty: 10, price: 3000, pnl: 450, reason: 'target 1:2 reached', strategy: 'orb930', intraday: true }), JSON.stringify({ time: '2026-11-05T04:20:00.000Z', symbol: 'INFY', side: 'SELL', qty: 1, price: 1, pnl: -5, intraday: true })].join('\n') + '\n');
     const owner = await s.signIn('owner');
     const v = (await (await owner.get('/api/intraday')).json()) as { strategies: { id: string }[]; positions: { symbol: string; side: string }[]; closedToday: { symbol: string }[]; realizedToday: number; tradesToday: number; settings: { allocationPct: number } };
-    expect(v.strategies.map((x) => x.id)).toEqual(['orb930', 'camarilla', 'fib20']);
+    expect(v.strategies.map((x) => x.id)).toEqual(['orb930', 'camarilla', 'fib20', 'brk15']);
     expect(v.positions).toEqual([expect.objectContaining({ symbol: 'ITC', side: 'short' })]);
     expect(v.closedToday.map((t) => t.symbol)).toEqual(['TCS']); // yesterday's trade is not "today"
     expect(v.realizedToday).toBe(450);

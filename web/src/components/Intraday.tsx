@@ -12,11 +12,11 @@ export function IntradayStrategies() {
     <Card title="Intraday strategies (from your document)">
       <p className="mb-3 text-sm text-slate-300">
         Run automatically during market hours by the paper engine, buying <b>and selling short</b>. Each trade risks at most {pct(v.settings.riskPerTrade, 0)} of the
-        account, has a stop-loss and a 1:2 target, and is closed by {v.settings.squareOff} IST. All intraday trades together use at most {pct(v.settings.allocationPct, 0)} of the
+        account, has a stop-loss and a target (1:2, or +2.5% for the video's breakout strategy), and is closed by {v.settings.squareOff} IST. All intraday trades together use at most {pct(v.settings.allocationPct, 0)} of the
         money, at most {v.settings.maxTradesPerDay} trades a day, no new trades after {v.settings.lastEntry}.
         {!v.enabled && <span className="text-amber-300"> The intraday desk is switched off.</span>}
       </p>
-      <div className="grid gap-3 lg:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {v.strategies.map((s) => (
           <section key={s.id} className="flex flex-col gap-2 rounded-lg border border-ink-700 bg-ink-850 p-3">
             <div className="flex items-start justify-between gap-2">

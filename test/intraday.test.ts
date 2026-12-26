@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { aggregate, camarilla, camarillaSignal, fibSignal, IntradayDesk, intradaySettings, orbSignal, type IntradaySignal } from '../src/trading/intraday';
+import { aggregate, breakout15Signal, camarilla, camarillaSignal, fibSignal, IntradayDesk, intradaySettings, orbSignal, type IntradaySignal } from '../src/trading/intraday';
 import type { Candle } from '../src/types';
 
 const TODAY = '2026-11-24'; // Tuesday
@@ -310,5 +310,42 @@ describe('intraday checks from the video: volume spike and market direction', ()
     const t = desk({ now: at('09:41'), bars: quiet, ltp: { ABC: 102.9 }, nifty: niftyTrend('down'), cfg: { minVolumeRatio: 0, marketFilter: false } });
     await t.d.tick();
     expect(t.d.open()).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------- the video's 15-minute breakout
+describe('15-minute breakout + volume (the video\'s 4 rules)', () => {
+  const base = [...yesterdayHour, bar(TODAY, '09:15', 100, 100.6, 99.6, 100.2), bar(TODAY, '09:20', 100.2, 100.8, 99.9, 100.5), bar(TODAY, '09:25', 100.5, 100.9, 100.1, 100.4)];
+  it('long when a candle closes above the last 15 minutes\' high on 2.5x volume; stop 1.5%, target +2.5%', () => {
+    const s = sig(breakout15Signal([...base, spike(bar(TODAY, '09:30', 100.4, 101.4, 100.3, 101.3), 3000)], TODAY));
+    expect(s.side).toBe('long');
+    expect(s.entry).toBe(101.3);
+    expect(s.stop).toBeCloseTo(101.3 * 0.985);
+    expect(s.target).toBeCloseTo(101.3 * 1.025);
+    expect(s.volume).toBeCloseTo(3);
+    expect(s.reason).toMatch(/above the 15-minute high ₹100\.90/);
+  });
+
+  it('short when it closes below the 15-minute low on volume', () => {
+    const s = sig(breakout15Signal([...base, spike(bar(TODAY, '09:30', 100.2, 100.3, 99.0, 99.1), 3000)], TODAY));
+    expect(s).toMatchObject({ side: 'short' });
+    expect(s.stop).toBeCloseTo(99.1 * 1.015);
+  });
+
+  it('no trade on a breakout without volume, or inside the range', () => {
+    expect(breakout15Signal([...base, spike(bar(TODAY, '09:30', 100.4, 101.4, 100.3, 101.3), 2000)], TODAY)).toMatch(/without volume \(2\.0x, needs 2\.5x\)/);
+    expect(breakout15Signal([...base, spike(bar(TODAY, '09:30', 100.4, 100.7, 100.3, 100.6), 5000)], TODAY)).toMatch(/inside the 15-minute range/);
+  });
+
+  it('the desk trades it with the NIFTY 50 check and closes at +2.5%', async () => {
+    const bars = [...base, spike(bar(TODAY, '09:30', 100.4, 101.4, 100.3, 101.3), 3000)];
+    const t = desk({ now: at('09:36'), bars, ltp: { ABC: 101.3 }, cfg: { strategies: { orb930: false, camarilla: false, fib20: false, brk15: true } } });
+    await t.d.tick();
+    const p = t.d.open()[0]!;
+    expect(p).toMatchObject({ strategy: 'brk15', side: 'long' });
+    t.env.ltp.ABC = p.target + 0.1;
+    t.env.now = new Date(at('09:50'));
+    await t.d.tick();
+    expect(t.trades.at(-1)).toMatchObject({ reason: 'target +2.5% reached' });
   });
 });

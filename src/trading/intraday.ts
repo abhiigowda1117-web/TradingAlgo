@@ -17,7 +17,7 @@ import { ema } from './indicators';
  * Profit or loss is booked to the paper account when a trade closes.
  */
 
-export type IntradayStrategyId = 'orb930' | 'camarilla' | 'fib20';
+export type IntradayStrategyId = 'orb930' | 'camarilla' | 'fib20' | 'brk15';
 export type IntradaySide = 'long' | 'short';
 
 export interface IntradayConfig {
@@ -51,7 +51,7 @@ export const DEFAULT_INTRADAY: IntradayConfig = {
   slippagePct: 0.0005,
   lastEntry: '15:00',
   squareOff: '15:15',
-  strategies: { orb930: true, camarilla: true, fib20: true },
+  strategies: { orb930: true, camarilla: true, fib20: true, brk15: true },
   minVolumeRatio: 2,
   marketFilter: true,
 };
@@ -87,7 +87,39 @@ export const INTRADAY_STRATEGIES: { id: IntradayStrategyId; name: string; timefr
     buy: 'Price above the 20 EMA after a swing low then swing high; the pullback reaches 50-61.8% near the 20 EMA; a green 15-minute candle confirms; buy when the price goes above its high. Stop below the swing low; target 1:2.',
     sell: 'Price below the 20 EMA after a swing high then swing low; the bounce reaches 50-61.8% near the 20 EMA; a red candle confirms; sell short below its low. Stop above the swing high; target 1:2.',
   },
+  {
+    id: 'brk15',
+    name: '15-minute breakout + volume (video rules)',
+    timeframe: '5-minute',
+    summary: 'The 4 rules from the trading-desk video, for NSE stocks: a candle closes outside the last 15 minutes\' high or low on a volume spike, with the NIFTY 50 not moving against it. Fixed 1.5% stop and +2.5% target, without the video\'s 20x leverage or all-in compounding.',
+    buy: 'A 5-minute candle closes above the high of the previous 15 minutes (3 candles) on at least 2.5x the previous 30 minutes\' average volume, with the NIFTY 50 rising. Stop 1.5% below; target +2.5%.',
+    sell: 'A 5-minute candle closes below the low of the previous 15 minutes on at least 2.5x volume, with the NIFTY 50 falling: sell short. Stop 1.5% above; target -2.5%.',
+  },
 ];
+
+/** The video's numbers: stop 1.5% from entry, profit at 2.5%, volume at least 2.5x the 30-minute average. */
+export const BRK15 = { stopPct: 0.015, targetPct: 0.025, volumeX: 2.5 };
+
+/** 15-minute range breakout on the last completed 5-minute bar (the reviewed video's 4 rules). */
+export function breakout15Signal(bars5: Candle[], today: string): IntradaySignal | string {
+  const s = sessionBars(bars5, today);
+  if (s.length < 4) return 'waiting for 15 minutes of trading';
+  const last = s.at(-1)!;
+  const prior = s.slice(-4, -1);
+  const hi = Math.max(...prior.map((c) => c.high));
+  const lo = Math.min(...prior.map((c) => c.low));
+  const all = [...bars5].sort((a, b) => a.time.getTime() - b.time.getTime());
+  const k = all.length - 1;
+  const vol = volumeRatio(all, k, 6); // the previous 30 minutes
+  const side: IntradaySide | undefined = last.close > hi ? 'long' : last.close < lo ? 'short' : undefined;
+  if (!side) return `inside the 15-minute range ₹${lo.toFixed(2)}-₹${hi.toFixed(2)}`;
+  if (!(vol >= BRK15.volumeX)) return `breakout without volume (${Number.isFinite(vol) ? vol.toFixed(1) : '?'}x, needs ${BRK15.volumeX}x)`;
+  const entry = last.close;
+  const stop = side === 'long' ? entry * (1 - BRK15.stopPct) : entry * (1 + BRK15.stopPct);
+  const target = side === 'long' ? entry * (1 + BRK15.targetPct) : entry * (1 - BRK15.targetPct);
+  const level = side === 'long' ? `above the 15-minute high ₹${hi.toFixed(2)}` : `below the 15-minute low ₹${lo.toFixed(2)}`;
+  return { side, entry, stop, target, reason: `closed ${level}`, volume: vol };
+}
 
 export interface IntradaySignal {
   side: IntradaySide;
@@ -368,7 +400,7 @@ export class IntradayDesk {
       const hitStop = p.side === 'long' ? ltp <= p.stop : ltp >= p.stop;
       const hitTarget = p.side === 'long' ? ltp >= p.target : ltp <= p.target;
       if (hitStop) this.close(p, ltp, 'stop-loss');
-      else if (hitTarget) this.close(p, ltp, 'target 1:2 reached');
+      else if (hitTarget) this.close(p, ltp, p.strategy === 'brk15' ? 'target +2.5% reached' : 'target 1:2 reached');
     }
   }
 
@@ -434,7 +466,7 @@ export class IntradayDesk {
       }
       if (!bars.length || !(ltp && ltp > 0)) continue;
       for (const s of todo) {
-        const sig = s.id === 'orb930' ? orbSignal(bars, today) : s.id === 'camarilla' ? camarillaSignal(bars, today) : fibSignal(bars, ltp, now);
+        const sig = s.id === 'orb930' ? orbSignal(bars, today) : s.id === 'camarilla' ? camarillaSignal(bars, today) : s.id === 'brk15' ? breakout15Signal(bars, today) : fibSignal(bars, ltp, now);
         if (typeof sig === 'string') continue;
         signals++;
         const vol = sig.volume ?? NaN;
