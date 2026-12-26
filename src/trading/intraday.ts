@@ -35,6 +35,10 @@ export interface IntradayConfig {
   lastEntry: string;
   squareOff: string;
   strategies: Record<IntradayStrategyId, boolean>;
+  /** Only trade when the signal candle's volume is at least this multiple of the recent average (0 = off). */
+  minVolumeRatio: number;
+  /** Only buy when the NIFTY 50 is rising today (5-minute close above its 20 EMA) and only short when it is falling. */
+  marketFilter: boolean;
 }
 
 export const DEFAULT_INTRADAY: IntradayConfig = {
@@ -48,6 +52,8 @@ export const DEFAULT_INTRADAY: IntradayConfig = {
   lastEntry: '15:00',
   squareOff: '15:15',
   strategies: { orb930: true, camarilla: true, fib20: true },
+  minVolumeRatio: 2,
+  marketFilter: true,
 };
 
 export const intradaySettings = (c?: Partial<IntradayConfig>): IntradayConfig => ({
@@ -91,9 +97,20 @@ export interface IntradaySignal {
   stop: number;
   target: number;
   reason: string;
+  /** Volume of the signal candle as a multiple of the previous 20 candles' average. */
+  volume?: number;
 }
 
 const TARGET_R = 2;
+
+/** Volume of bar `i` relative to the average of the `lookback` bars before it (NaN if unknown). */
+export function volumeRatio(bars: Candle[], i: number, lookback = 20): number {
+  const prev = bars.slice(Math.max(0, i - lookback), i).map((c) => c.volume).filter((v) => v > 0);
+  const v = bars[i]?.volume ?? 0;
+  if (prev.length < 5 || !(v > 0)) return NaN;
+  return v / (prev.reduce((a, b) => a + b, 0) / prev.length);
+}
+const tag = (s: IntradaySignal | undefined, volume: number) => (s ? { ...s, volume } : undefined);
 const OPEN = hhmm('09:15');
 const RANGE_END = hhmm('09:30');
 const ist = (c: Candle) => istParts(c.time);
@@ -150,11 +167,13 @@ export function orbSignal(bars5: Candle[], today: string): IntradaySignal | stri
   if (after.length < 2) return 'waiting for a breakout';
   const last = after.at(-1)!;
   const before = after.slice(0, -1);
+  const all = [...bars5].sort((a, b) => a.time.getTime() - b.time.getTime());
+  const vol = volumeRatio(all, all.length - 1);
   if (before.some((c) => c.close > hi) && last.low <= hi * 1.001 && last.close > hi && last.close > last.open) {
-    return withTarget('long', last.close, Math.min(last.low, hi) * 0.999, `broke the opening-range high ₹${hi.toFixed(2)} and the retest held`) ?? 'risk too small';
+    return tag(withTarget('long', last.close, Math.min(last.low, hi) * 0.999, `broke the opening-range high ₹${hi.toFixed(2)} and the retest held`), vol) ?? 'risk too small';
   }
   if (before.some((c) => c.close < lo) && last.high >= lo * 0.999 && last.close < lo && last.close < last.open) {
-    return withTarget('short', last.close, Math.max(last.high, lo) * 1.001, `broke the opening-range low ₹${lo.toFixed(2)} and the retest failed`) ?? 'risk too small';
+    return tag(withTarget('short', last.close, Math.max(last.high, lo) * 1.001, `broke the opening-range low ₹${lo.toFixed(2)} and the retest failed`), vol) ?? 'risk too small';
   }
   return 'no break-and-retest of the opening range';
 }
@@ -176,11 +195,12 @@ export function camarillaSignal(bars5: Candle[], today: string): IntradaySignal 
   if (Number.isNaN(avg)) return '20 EMA not ready';
   const body = Math.abs(bar.close - bar.open);
   const strong = bar.high > bar.low && body >= 0.6 * (bar.high - bar.low);
+  const vol = volumeRatio(sorted, k);
   if (bar.low <= lv.s3 && bar.close > lv.s3 && bar.close > bar.open && strong && bar.close > avg) {
-    return withTarget('long', bar.close, bar.low * 0.999, `strong green candle from Camarilla S3 ₹${lv.s3.toFixed(2)}, above the 20 EMA`) ?? 'risk too small';
+    return tag(withTarget('long', bar.close, bar.low * 0.999, `strong green candle from Camarilla S3 ₹${lv.s3.toFixed(2)}, above the 20 EMA`), vol) ?? 'risk too small';
   }
   if (bar.high >= lv.r3 && bar.close < lv.r3 && bar.close < bar.open && strong && bar.close < avg) {
-    return withTarget('short', bar.close, bar.high * 1.001, `strong red candle from Camarilla R3 ₹${lv.r3.toFixed(2)}, below the 20 EMA`) ?? 'risk too small';
+    return tag(withTarget('short', bar.close, bar.high * 1.001, `strong red candle from Camarilla R3 ₹${lv.r3.toFixed(2)}, below the 20 EMA`), vol) ?? 'risk too small';
   }
   return `no strong candle at S3 ₹${lv.s3.toFixed(2)} / R3 ₹${lv.r3.toFixed(2)}`;
 }
@@ -198,6 +218,7 @@ export function fibSignal(bars5: Candle[], ltp: number, now: Date, lookback = 20
   const j = b.length - 1;
   const conf = b[j]!;
   const avg = e20[j]!;
+  const vol = volumeRatio(b, j);
   const win = b.slice(j - lookback, j);
   const hiIdx = win.reduce((m, c, i) => (c.high > win[m]!.high ? i : m), 0);
   const loIdx = win.reduce((m, c, i) => (c.low < win[m]!.low ? i : m), 0);
@@ -212,7 +233,7 @@ export function fibSignal(bars5: Candle[], ltp: number, now: Date, lookback = 20
     const z618 = H - 0.618 * (H - L);
     if (touch <= z50 && touch >= z618 - 0.05 * (H - L) && (near(z50) || near(z618)) && conf.close > conf.open) {
       if (!(ltp > conf.high)) return `long setup: waiting for the price to go above ₹${conf.high.toFixed(2)}`;
-      return withTarget('long', ltp, L * 0.999, `pulled back to the 50-61.8% Fibonacci zone near the 20 EMA; green confirmation candle broken`, conf.high) ?? 'risk too small';
+      return tag(withTarget('long', ltp, L * 0.999, `pulled back to the 50-61.8% Fibonacci zone near the 20 EMA; green confirmation candle broken`, conf.high), vol) ?? 'risk too small';
     }
   }
   if (hiIdx < loIdx && conf.close < avg) {
@@ -220,7 +241,7 @@ export function fibSignal(bars5: Candle[], ltp: number, now: Date, lookback = 20
     const z618 = L + 0.618 * (H - L);
     if (touchUp >= z50 && touchUp <= z618 + 0.05 * (H - L) && (near(z50) || near(z618)) && conf.close < conf.open) {
       if (!(ltp < conf.low)) return `short setup: waiting for the price to go below ₹${conf.low.toFixed(2)}`;
-      return withTarget('short', ltp, H * 1.001, `bounced to the 50-61.8% Fibonacci zone near the 20 EMA; red confirmation candle broken`, conf.low) ?? 'risk too small';
+      return tag(withTarget('short', ltp, H * 1.001, `bounced to the 50-61.8% Fibonacci zone near the 20 EMA; red confirmation candle broken`, conf.low), vol) ?? 'risk too small';
     }
   }
   return 'no Fibonacci pullback setup';
@@ -262,6 +283,8 @@ export interface IntradayDeps {
   symbols: () => string[];
   /** 5-minute candles (several sessions). */
   candles5m: (symbol: string, from: Date) => Promise<Candle[]>;
+  /** NIFTY 50 5-minute candles, for the market-direction check. Without it the check is skipped. */
+  index5m?: (from: Date) => Promise<Candle[]>;
   ltp: (symbols: string[]) => Promise<Record<string, number>>;
   equity: () => Promise<number>;
   /** Books a closed trade's profit or loss (after charges) to the paper account. */
@@ -390,8 +413,12 @@ export class IntradayDesk {
     }
     if (!(equity > 0)) return;
     const from = new Date(now.getTime() - 7 * 86_400_000);
+    const market = await this.marketDirection(now, from);
+    if (market === 'unknown') return this.d.log.warn('Intraday SCAN: the NIFTY 50 direction could not be checked, so no new trades this round');
+    let signals = 0;
+    let taken = 0;
     for (const symbol of symbols) {
-      if (this.state.trades >= cfg.maxTradesPerDay) return;
+      if (this.state.trades >= cfg.maxTradesPerDay) break;
       if (this.open().some((p) => p.symbol === symbol)) continue;
       const todo = enabled.filter((s) => !this.state.done.includes(`${symbol}|${s.id}`));
       if (!todo.length) continue;
@@ -409,13 +436,44 @@ export class IntradayDesk {
       for (const s of todo) {
         const sig = s.id === 'orb930' ? orbSignal(bars, today) : s.id === 'camarilla' ? camarillaSignal(bars, today) : fibSignal(bars, ltp, now);
         if (typeof sig === 'string') continue;
-        this.enter(symbol, s.id, sig, equity, now);
+        signals++;
+        const vol = sig.volume ?? NaN;
+        const volText = Number.isFinite(vol) ? `${vol.toFixed(1)}x volume` : 'volume unknown';
+        const side = sig.side === 'long' ? 'BUY' : 'SHORT';
+        if (cfg.minVolumeRatio > 0 && !(vol >= cfg.minVolumeRatio)) {
+          this.d.log.info(`Intraday SIGNAL ${symbol} ${side} (${s.name}) skipped: ${volText}, needs ${cfg.minVolumeRatio}x`);
+          continue;
+        }
+        if (market !== 'off' && ((sig.side === 'long' && market !== 'up') || (sig.side === 'short' && market !== 'down'))) {
+          this.d.log.info(`Intraday SIGNAL ${symbol} ${side} (${s.name}) skipped: the NIFTY 50 is ${market === 'up' ? 'rising' : 'falling'} today`);
+          continue;
+        }
+        this.d.log.info(`Intraday SIGNAL ${symbol} ${side} (${s.name}): ${volText}, NIFTY ${market === 'off' ? 'check off' : market === 'up' ? 'rising' : 'falling'}`);
+        sig.reason = `${sig.reason}; ${volText}`;
+        if (this.enter(symbol, s.id, sig, equity, now)) taken++;
         break; // one open trade per company
       }
     }
+    this.d.log.info(`Intraday SCAN ${symbols.length} companies · NIFTY ${market === 'off' ? 'check off' : market === 'up' ? 'rising' : 'falling'} · ${signals} signal${signals === 1 ? '' : 's'} · ${taken} trade${taken === 1 ? '' : 's'} opened`);
   }
 
-  private enter(symbol: string, strategy: IntradayStrategyId, sig: IntradaySignal, equity: number, now: Date) {
+  /** Today's NIFTY 50 direction from 5-minute candles: last close above (up) or below (down) its 20 EMA. */
+  private async marketDirection(now: Date, from: Date): Promise<'up' | 'down' | 'off' | 'unknown'> {
+    if (!this.d.cfg.marketFilter || !this.d.index5m) return 'off';
+    try {
+      const c = (await this.d.index5m(from)).filter((x) => x.time.getTime() + 5 * 60_000 <= now.getTime() && x.close > 0).sort((a, b) => a.time.getTime() - b.time.getTime());
+      const e = ema(c.map((x) => x.close), 20);
+      const last = c.at(-1);
+      const avg = e.at(-1);
+      if (!last || avg === undefined || Number.isNaN(avg)) return 'unknown';
+      return last.close >= avg ? 'up' : 'down';
+    } catch (e) {
+      this.d.log.warn(`Intraday: NIFTY 50 data unavailable (${(e as Error).message})`);
+      return 'unknown';
+    }
+  }
+
+  private enter(symbol: string, strategy: IntradayStrategyId, sig: IntradaySignal, equity: number, now: Date): boolean {
     const cfg = this.d.cfg;
     const price = sig.side === 'long' ? sig.entry * (1 + cfg.slippagePct) : sig.entry * (1 - cfg.slippagePct);
     const perShare = Math.abs(price - sig.stop);
@@ -425,7 +483,8 @@ export class IntradayDesk {
     this.state.done.push(`${symbol}|${strategy}`);
     if (qty < 1) {
       this.save();
-      return this.d.log.info(`Intraday: skip ${symbol} (${strategy}): no room in the intraday budget or the stop is too far`);
+      this.d.log.info(`Intraday: skip ${symbol} (${strategy}): no room in the intraday budget or the stop is too far`);
+      return false;
     }
     this.state.seq += 1;
     const p: IntradayPosition = { id: `I${this.state.seq}`, symbol, strategy, side: sig.side, qty, entry: price, stop: sig.stop, target: sig.target, day: istParts(now).date, openedAt: now.toISOString(), reason: sig.reason };
@@ -435,5 +494,6 @@ export class IntradayDesk {
     const name = INTRADAY_STRATEGIES.find((x) => x.id === strategy)!.name;
     this.d.record({ symbol, side: sig.side === 'long' ? 'BUY' : 'SHORT', qty, price, stop: sig.stop, target: sig.target, reason: sig.reason, strategy, intraday: true });
     this.d.log.info(`Intraday ${sig.side === 'long' ? 'BUY' : 'SHORT'} ${symbol} ${qty} @ ₹${price.toFixed(2)}, stop ₹${sig.stop.toFixed(2)}, target ₹${sig.target.toFixed(2)} (${name}: ${sig.reason})`);
+    return true;
   }
 }

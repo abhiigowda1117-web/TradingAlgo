@@ -149,6 +149,8 @@ export function loadTradingConfig(path = paths.tradingConfig): TradingConfig {
   if (!(it.riskPerTrade > 0 && it.riskPerTrade <= 0.02)) errors.push('intraday.riskPerTrade must be above 0 and at most 0.02');
   if (!(it.maxPositionPct > 0 && it.maxPositionPct <= 0.25)) errors.push('intraday.maxPositionPct must be above 0 and at most 0.25');
   if (!Number.isInteger(it.maxTradesPerDay) || it.maxTradesPerDay < 0 || it.maxTradesPerDay > 50) errors.push('intraday.maxTradesPerDay must be a whole number from 0 to 50');
+  if (!(it.minVolumeRatio >= 0 && it.minVolumeRatio <= 10)) errors.push('intraday.minVolumeRatio must be from 0 (off) to 10');
+  if (typeof it.marketFilter !== 'boolean') errors.push('intraday.marketFilter must be true or false');
   if (!(cfg.risk.maxTotalExposurePct + it.allocationPct <= 0.9 + 1e-9)) errors.push('risk.maxTotalExposurePct + intraday.allocationPct must not exceed 0.9 (90% of the money)');
   for (const k of ['lastEntry', 'squareOff'] as const) if (!/^\d{2}:\d{2}$/.test(it[k]) || it[k] > '15:20') errors.push(`intraday.${k} must be a time like 15:15, no later than 15:20`);
   if (errors.length) throw new Error(`Invalid ${path}:\n  - ${errors.join('\n  - ')}`);

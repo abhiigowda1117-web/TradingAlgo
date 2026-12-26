@@ -136,7 +136,11 @@ export class YahooData implements MarketData, FundamentalsProvider {
 
   /** Intraday candles (Yahoo keeps 5-minute bars for about 60 days; prices are delayed). */
   async getIntradayCandles(symbol: string, interval: '5m' | '15m', from: Date, to?: Date): Promise<Candle[]> {
-    const ticker = toYahoo(symbol, this.exchange);
+    return this.getTickerIntraday(toYahoo(symbol, this.exchange), interval, from, to);
+  }
+
+  /** Intraday candles for any Yahoo ticker, e.g. "^NSEI" for the NIFTY 50. */
+  async getTickerIntraday(ticker: string, interval: '5m' | '15m', from: Date, to?: Date): Promise<Candle[]> {
     const res = await withRateLimitRetry(`chart ${ticker} ${interval}`, () => this.yf.chart(ticker, { period1: from, period2: to ?? new Date(), interval }));
     return res.quotes
       .filter((q) => q.open != null && q.high != null && q.low != null && q.close != null)

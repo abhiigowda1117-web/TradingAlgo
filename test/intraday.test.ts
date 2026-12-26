@@ -138,7 +138,7 @@ describe('Fibonacci + 20 EMA (15-minute)', () => {
 });
 
 // ---------------------------------------------------------------- the desk
-function desk(o: { now: string; bars?: Candle[]; ltp?: Record<string, number>; kill?: 'off' | 'halt' | 'flatten'; symbols?: string[]; cfg?: Parameters<typeof intradaySettings>[0] }) {
+function desk(o: { now: string; bars?: Candle[]; ltp?: Record<string, number>; kill?: 'off' | 'halt' | 'flatten'; symbols?: string[]; cfg?: Parameters<typeof intradaySettings>[0]; nifty?: Candle[] | 'fail'; logs?: string[] }) {
   const dir = mkdtempSync(join(tmpdir(), 'intraday-'));
   const booked: { amount: number; note: string }[] = [];
   const trades: Record<string, unknown>[] = [];
@@ -150,16 +150,30 @@ function desk(o: { now: string; bars?: Candle[]; ltp?: Record<string, number>; k
     holidays: [],
     symbols: () => o.symbols ?? ['ABC'],
     candles5m: async () => env.bars,
+    ...(o.nifty
+      ? {
+          index5m: async () => {
+            if (o.nifty === 'fail') throw new Error('Yahoo refused');
+            return o.nifty as Candle[];
+          },
+        }
+      : {}),
     ltp: async (s) => Object.fromEntries(s.filter((x) => env.ltp[x] !== undefined).map((x) => [x, env.ltp[x]!])),
     equity: async () => 500_000,
     book: (amount, note) => booked.push({ amount, note }),
     record: (t) => trades.push(t),
     killSwitch: () => env.kill,
-    log: { info: () => undefined, warn: () => undefined },
+    log: { info: (m) => o.logs?.push(m), warn: (m) => o.logs?.push(m) },
   });
   return { d, env, booked, trades };
 }
-const orbBars = [...range, bar(TODAY, '09:30', 100.5, 103.5, 100.4, 103.2), bar(TODAY, '09:35', 102.2, 103.0, 101.95, 102.9)];
+/** Yesterday's last hour (normal volume), so the volume check has an average to compare with. */
+const yesterdayHour = Array.from({ length: 12 }, (_, i) => {
+  const m = 14 * 60 + 25 + i * 5; // 14:25 to 15:20
+  return bar('2026-11-23', `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, 100, 100.3, 99.7, 100);
+});
+const spike = (c: Candle, v = 3000) => ({ ...c, volume: v });
+const orbBars = [...yesterdayHour, ...range, bar(TODAY, '09:30', 100.5, 103.5, 100.4, 103.2), spike(bar(TODAY, '09:35', 102.2, 103.0, 101.95, 102.9))];
 const at = (hhmm: string) => new Date(Date.parse(`${TODAY}T00:00:00Z`) + (Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)) - 330) * 60_000).toISOString();
 
 describe('intraday desk (paper)', () => {
@@ -191,7 +205,7 @@ describe('intraday desk (paper)', () => {
   });
 
   it('a short trade that hits its stop-loss books a loss', async () => {
-    const bars = [...range, bar(TODAY, '09:30', 98.5, 98.6, 96.5, 96.8), bar(TODAY, '09:35', 97.9, 98.05, 97.2, 97.4)];
+    const bars = [...yesterdayHour, ...range, bar(TODAY, '09:30', 98.5, 98.6, 96.5, 96.8), spike(bar(TODAY, '09:35', 97.9, 98.05, 97.2, 97.4))];
     const t = desk({ now: at('09:41'), bars, ltp: { ABC: 97.4 } });
     await t.d.tick();
     const p = t.d.open()[0]!;
@@ -241,5 +255,60 @@ describe('intraday desk (paper)', () => {
     const t = desk({ now: '2026-11-28T04:11:00Z', bars: orbBars, ltp: { ABC: 102.9 } }); // Saturday
     await t.d.tick();
     expect(t.d.open()).toHaveLength(0);
+  });
+});
+
+/** NIFTY 50 5-minute candles over the last two sessions, rising or falling. */
+function niftyTrend(dir: 'up' | 'down'): Candle[] {
+  return Array.from({ length: 40 }, (_, i) => {
+    const m = 15 + i * 5;
+    const d = i < 30 ? '2026-11-23' : TODAY;
+    const minutes = i < 30 ? 12 * 60 + m : 9 * 60 + 15 + (i - 30) * 5;
+    const hh = String(Math.floor(minutes / 60)).padStart(2, '0');
+    const mm = String(minutes % 60).padStart(2, '0');
+    const c = dir === 'up' ? 24_000 + i * 10 : 24_400 - i * 10;
+    return bar(d, `${hh}:${mm}`, c, c + 5, c - 5, c);
+  }).filter((c) => c.time.getTime() + 5 * 60_000 <= Date.parse(at('09:41')));
+}
+
+describe('intraday checks from the video: volume spike and market direction', () => {
+  it('reports the volume of the signal candle', () => {
+    expect(sig(orbSignal(orbBars, TODAY)).volume).toBeCloseTo(3);
+  });
+
+  it('skips a signal without a volume spike (needs 2x the recent average)', async () => {
+    const logs: string[] = [];
+    const quiet = [...orbBars.slice(0, -1), { ...orbBars.at(-1)!, volume: 1200 }];
+    const t = desk({ now: at('09:41'), bars: quiet, ltp: { ABC: 102.9 }, logs });
+    await t.d.tick();
+    expect(t.d.open()).toHaveLength(0);
+    expect(logs.join('\n')).toMatch(/SIGNAL ABC BUY .* skipped: 1\.\dx volume, needs 2x/);
+    expect(logs.join('\n')).toMatch(/Intraday SCAN 1 companies .* 1 signal · 0 trades opened/);
+  });
+
+  it('buys only while the NIFTY 50 is rising, shorts only while it is falling', async () => {
+    const up = desk({ now: at('09:41'), bars: orbBars, ltp: { ABC: 102.9 }, nifty: niftyTrend('up') });
+    await up.d.tick();
+    expect(up.d.open()).toHaveLength(1);
+    const logs: string[] = [];
+    const down = desk({ now: at('09:41'), bars: orbBars, ltp: { ABC: 102.9 }, nifty: niftyTrend('down'), logs });
+    await down.d.tick();
+    expect(down.d.open()).toHaveLength(0);
+    expect(logs.join('\n')).toMatch(/skipped: the NIFTY 50 is falling today/);
+  });
+
+  it('if the NIFTY 50 cannot be loaded, no new trades that round', async () => {
+    const logs: string[] = [];
+    const t = desk({ now: at('09:41'), bars: orbBars, ltp: { ABC: 102.9 }, nifty: 'fail', logs });
+    await t.d.tick();
+    expect(t.d.open()).toHaveLength(0);
+    expect(logs.join('\n')).toMatch(/NIFTY 50 direction could not be checked/);
+  });
+
+  it('both checks can be switched off in the settings', async () => {
+    const quiet = [...orbBars.slice(0, -1), { ...orbBars.at(-1)!, volume: 1000 }];
+    const t = desk({ now: at('09:41'), bars: quiet, ltp: { ABC: 102.9 }, nifty: niftyTrend('down'), cfg: { minVolumeRatio: 0, marketFilter: false } });
+    await t.d.tick();
+    expect(t.d.open()).toHaveLength(1);
   });
 });

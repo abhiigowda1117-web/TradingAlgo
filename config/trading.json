@@ -35,7 +35,9 @@
     "slippagePct": 0.0005,
     "lastEntry": "15:00",
     "squareOff": "15:15",
-    "strategies": { "orb930": true, "camarilla": true, "fib20": true }
+    "strategies": { "orb930": true, "camarilla": true, "fib20": true },
+    "minVolumeRatio": 2,
+    "marketFilter": true
   },
   "engine": {
     "evaluateAt": "15:10",

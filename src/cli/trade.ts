@@ -58,6 +58,7 @@ if (intradayCfg.enabled && theBroker instanceof PaperBroker) {
     holidays: cfg.engine.holidays,
     symbols: () => loadWatchlist(paths.watchlist)?.entries.map((e) => e.symbol) ?? [],
     candles5m: (symbol, from) => indexData.getIntradayCandles(symbol, '5m', from),
+    index5m: (from) => indexData.getTickerIntraday('^NSEI', '5m', from),
     ltp: (symbols) => market.getLtp(symbols),
     equity: async () => (await engine.equity()).equity,
     book: (amount) => paper.bookPnl(amount),
