@@ -26,6 +26,7 @@ export const paths = {
   activeProfile: resolve(ROOT, 'data/active-profile.json'),
   engineWanted: resolve(ROOT, 'data/engine.wanted'),
   intradayState: resolve(ROOT, 'data/intraday.json'),
+  universeCache: resolve(ROOT, 'data/universe.json'),
   presets: resolve(ROOT, 'data/presets-applied.json'),
   strategyLab: resolve(ROOT, 'data/backtests/lab.json'),
   engineLock: resolve(ROOT, 'data/engine.lock'),
@@ -49,6 +50,8 @@ export interface MetricScoring {
 }
 
 export interface StudyConfig {
+  /** Official index whose companies are studied (e.g. "NIFTY 200"), refreshed weekly; `universe` is the fallback list. */
+  universeIndex?: string;
   universe: string[];
   /** excludeSectors: sectors (as the data provider names them) that never qualify, e.g. banks for the Magic Formula. */
   screen: { rules: ScreenRule[]; onMissing: 'pass' | 'fail'; excludeSectors?: string[] };

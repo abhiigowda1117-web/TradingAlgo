@@ -134,7 +134,7 @@ const periods: [string, string, string][] = [
   ['Test (out-of-sample)', result.calendar.find((d) => d >= split)!, last],
 ];
 
-const universeSource = members ? `point-in-time membership from ${opts.constituents}` : opts.symbols ? 'symbols given with --symbols' : "fixed list from config/study.json: TODAY'S large caps";
+const universeSource = members ? `point-in-time membership from ${opts.constituents}` : opts.symbols ? 'symbols given with --symbols' : `fixed list from config/study.json: TODAY'S ${loadStudyConfig().universeIndex ?? 'large caps'}`;
 
 // ---- compare every strategy on the same data, periods and benchmark (Strategy Lab)
 if (flags.has('compare')) {

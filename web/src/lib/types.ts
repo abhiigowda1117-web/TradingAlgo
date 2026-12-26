@@ -40,6 +40,10 @@ export interface Trade {
   price: number | null;
   pnl: number | null;
   reason: string | null;
+  /** The strategy that took the trade ("manual" for website orders), and its display name. */
+  strategy?: string | null;
+  strategyName?: string;
+  intraday?: boolean;
 }
 
 export interface BacktestSummary {

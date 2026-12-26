@@ -33,12 +33,17 @@ npm test                 # offline tests (no network, no real orders)
 ## 1. Company study
 
 ```bash
-npm run study                          # whole universe in config/study.json
+npm run study                          # the NIFTY 200 companies (official list, refreshed weekly)
 npm run study -- --symbols INFY,TCS    # just these
 npm run report -- INFY                 # print one company's report to the terminal
 ```
 
 Yahoo limits how many requests one internet connection may make. When it refuses (HTTP 429 "Too Many Requests"), the study waits and retries (10 s, 30 s, 60 s). If Yahoo still refuses, the study stops early and does **not** overwrite the previous watchlist. Wait 15–30 minutes and start with a few symbols (`npm run study -- --symbols INFY,TCS,ITC`).
+
+**Companies:** the top 200 listed companies, from the official **NIFTY 200** list (`universeIndex` in `config/study.json`):
+- It is downloaded from niftyindices.com at most once a week and saved in `data/universe.json`.
+- If the download fails, the saved list is used, or else the 200 companies stored in `config/study.json`.
+- A full study takes about 10 minutes. The best 20 go on the watchlist, which is what the engine trades.
 
 For each company it:
 

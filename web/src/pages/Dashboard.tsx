@@ -151,13 +151,17 @@ export function TradesTable({ trades }: { trades: DashboardSummary['trades'] }) 
   return (
     <div className="overflow-x-auto">
       <table className="table">
-        <thead><tr><th>Time</th><th>Stock</th><th>Side</th><th className="num">Qty</th><th className="num">Price</th><th className="num">P&L</th><th>Reason</th></tr></thead>
+        <thead><tr><th>Time</th><th>Stock</th><th>Side</th><th>Strategy</th><th className="num">Qty</th><th className="num">Price</th><th className="num">P&L</th><th>Reason</th></tr></thead>
         <tbody>
           {trades.map((t, i) => (
             <tr key={`${t.time}-${i}`}>
               <td className="whitespace-nowrap text-slate-400">{istTime(t.time)}</td>
               <td className="font-medium">{t.symbol}</td>
-              <td><Badge color={t.side === 'BUY' ? 'blue' : 'amber'}>{t.side}</Badge></td>
+              <td><Badge color={t.side === 'BUY' ? 'blue' : t.side === 'SHORT' ? 'red' : 'amber'}>{t.side}</Badge></td>
+              <td className="whitespace-nowrap text-xs">
+                <span className="text-slate-200">{t.strategyName ?? 'Not recorded'}</span>
+                {t.intraday && <span className="ml-1 rounded bg-ink-800 px-1 text-[10px] text-slate-400">intraday</span>}
+              </td>
               <td className="num">{t.qty ?? '—'}</td>
               <td className="num">{t.price == null ? 'Not Available' : inr(t.price, 2)}</td>
               <td className={`num ${tone(t.pnl)}`}>{t.pnl == null ? '—' : inr(t.pnl)}</td>

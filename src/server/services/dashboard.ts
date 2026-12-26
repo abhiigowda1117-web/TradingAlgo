@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import type { TradingConfig } from '../../config';
 import type { QuoteSnapshot } from '../../research/companyUpdate';
+import { INTRADAY_STRATEGIES } from '../../trading/intraday';
+import { STRATEGIES } from '../../trading/strategy';
 import { readEngineView, recentTrades, type EngineFiles, type EngineView } from './engineView';
 
 /** Read-only data for the dashboard, assembled from the engine's files. No trading code runs here. */
@@ -90,16 +92,54 @@ export function latestBacktest(path: string): BacktestSummary | null {
   }
 }
 
+/** Display names of every strategy that may appear in the trade log, including ones removed since. */
+const STRATEGY_NAMES: Record<string, string> = {
+  ...Object.fromEntries(STRATEGIES.map((s) => [s.id, s.name])),
+  ...Object.fromEntries(INTRADAY_STRATEGIES.map((s) => [s.id, s.name])),
+  emaTrend: 'EMA Trend (removed)',
+  donchian: 'Donchian Breakout (removed)',
+  momentum52: '52-Week High Momentum (removed)',
+  rsi2: 'RSI-2 Pullback (removed)',
+  supertrend: 'Supertrend (removed)',
+  minervini: 'Minervini Trend Template (removed)',
+  canslim: 'CAN SLIM breakout (removed)',
+  weinstein: 'Weinstein Stage 2 (removed)',
+  buyHold: 'Buy right, sit tight (removed)',
+};
+
+/**
+ * Trades for display, newest first, each with the strategy that took it. A sell recorded before sells
+ * carried the strategy inherits it from the latest earlier buy of the same stock.
+ */
 export function dashboardTrades(files: EngineFiles, n: number) {
-  return recentTrades(files.trades, n).map((t) => ({
-    time: String(t.time ?? ''),
-    symbol: String(t.symbol ?? ''),
-    side: String(t.side ?? ''),
-    qty: typeof t.qty === 'number' ? t.qty : null,
-    price: typeof t.price === 'number' ? t.price : null,
-    pnl: typeof t.pnl === 'number' ? t.pnl : null,
-    reason: typeof t.reason === 'string' ? t.reason : null,
-  }));
+  const all = recentTrades(files.trades, Math.max(n, 5000)).reverse(); // oldest first
+  const heldBy = new Map<string, { strategy?: string; manual?: boolean }>();
+  const rows = all.map((t) => {
+    const symbol = String(t.symbol ?? '');
+    const side = String(t.side ?? '');
+    const intraday = t.intraday === true;
+    let strategy = typeof t.strategy === 'string' ? t.strategy : undefined;
+    let manual = t.manual === true;
+    if (!intraday && side === 'BUY') heldBy.set(symbol, { strategy, manual });
+    if (!intraday && side === 'SELL' && !strategy && !manual) {
+      const from = heldBy.get(symbol);
+      strategy = from?.strategy;
+      manual = from?.manual ?? false;
+    }
+    return {
+      time: String(t.time ?? ''),
+      symbol,
+      side,
+      qty: typeof t.qty === 'number' ? t.qty : null,
+      price: typeof t.price === 'number' ? t.price : null,
+      pnl: typeof t.pnl === 'number' ? t.pnl : null,
+      reason: typeof t.reason === 'string' ? t.reason : null,
+      strategy: manual ? 'manual' : strategy ?? null,
+      strategyName: manual ? 'Manual (website)' : strategy ? STRATEGY_NAMES[strategy] ?? strategy : 'Not recorded',
+      intraday,
+    };
+  });
+  return rows.reverse().slice(0, n);
 }
 
 /** Non-secret settings for display. Broker keys/tokens are reported only as configured or not. */

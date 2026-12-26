@@ -488,7 +488,7 @@ export class Engine {
       const qty = Math.min(delta, p.qty);
       const reason = intent.kind === 'stop' ? 'stop hit' : (p.exitReason ?? 'exit');
       log.info(`SELL FILL ${intent.symbol} ${qty} @ ₹${price.toFixed(2)}: ${reason} [${intent.id}]`);
-      this.recordTrade({ symbol: intent.symbol, side: 'SELL', qty, price, reason, pnl: (price - p.entryPrice) * qty, entryPrice: p.entryPrice, entryDate: p.entryDate, intentId: intent.id, orderId: intent.orderId });
+      this.recordTrade({ symbol: intent.symbol, side: 'SELL', qty, price, reason, pnl: (price - p.entryPrice) * qty, entryPrice: p.entryPrice, entryDate: p.entryDate, intentId: intent.id, orderId: intent.orderId, ...(p.manual ? { manual: true } : {}), ...(p.strategy ? { strategy: p.strategy } : {}) });
       p.qty -= qty;
       if (p.qty <= 0) {
         delete this.state.positions[intent.symbol];
@@ -555,7 +555,7 @@ export class Engine {
       }
       const sold = p.qty - brokerQty;
       log.error(`${p.symbol}: confirmed ${sold} shares left the account outside the engine; adopting broker quantity ${brokerQty}`);
-      this.recordTrade({ symbol: p.symbol, side: 'SELL', qty: sold, price: null, reason: 'closed outside engine (price unknown)', entryPrice: p.entryPrice, entryDate: p.entryDate });
+      this.recordTrade({ symbol: p.symbol, side: 'SELL', qty: sold, price: null, reason: 'closed outside engine (price unknown)', entryPrice: p.entryPrice, entryDate: p.entryDate, ...(p.manual ? { manual: true } : {}), ...(p.strategy ? { strategy: p.strategy } : {}) });
       p.qty = brokerQty;
       p.mismatchCount = 0;
       if (p.qty <= 0) {

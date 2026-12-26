@@ -12,6 +12,7 @@ import { buildWatchlist, saveWatchlist } from '../study/watchlist';
 import { log } from '../util/log';
 import { sleep } from '../util/time';
 import { parseArgs, symbolList } from './args';
+import { loadUniverse } from '../study/universe';
 
 // Usage: npm run study [-- --symbols INFY,TCS] [--no-news] [--no-technicals] [--profile buffett]
 //   --profile: stock-picking style (balanced, buffett, graham, greenblatt, lynch, jhunjhunwala, qglp, oneil);
@@ -28,7 +29,11 @@ log.info(`Stock-picking style: ${profile.name} (${profile.investor})`);
 const trading = loadTradingConfig();
 // The study's "entry signal today" column follows the strategy chosen for the engine.
 trading.strategy = { ...trading.strategy, name: readActiveStrategy(paths.activeStrategy, trading.strategy.name).name };
-const universe = symbolList(opts.symbols) ?? cfg.universe;
+const picked = symbolList(opts.symbols);
+const { symbols: universe, source: universeSource } = picked
+  ? { symbols: picked, source: 'symbols given with --symbols' }
+  : await loadUniverse({ index: cfg.universeIndex, fallback: cfg.universe, cacheFile: paths.universeCache });
+log.info(`Companies to study: ${universe.length}, from ${universeSource}`);
 const yahoo = new YahooData(trading.engine.exchange);
 const deps = {
   fundamentals: yahoo,
