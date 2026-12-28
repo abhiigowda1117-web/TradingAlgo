@@ -28,6 +28,8 @@ export interface EngineStatus {
   lastEvaluated: string | null;
   equity: number | null;
   dayPnl: number | null;
+  startCapital: number | null;
+  totalPnl: number | null;
   investedPct: number | null;
   priceError?: string;
   mode: 'paper' | 'live';
@@ -218,6 +220,8 @@ export interface IntradayView {
   strategies: { id: string; name: string; timeframe: string; summary: string; buy: string; sell: string; on: boolean }[];
   positions: { id: string; symbol: string; strategy: string; side: 'long' | 'short'; qty: number; entry: number; stop: number; target: number; openedAt: string; reason: string; last: number | null; pnl: number | null }[];
   tradesToday: number;
+  lossStreak: number;
+  stoppedFor: 'goal' | 'loss' | 'streak' | null;
   closedToday: { time: string; symbol: string; side: string; qty: number; price: number; pnl: number; reason: string; strategy: string }[];
   realizedToday: number;
 }
@@ -274,5 +278,14 @@ export interface AlertsView {
 export interface EquityView {
   start: number;
   points: { time: string; equity: number }[];
-  trades: { time: string; symbol: string; side: string; qty: number | null; price: number | null; pnl: number | null; strategyName?: string; intraday?: boolean }[];
+  trades: { time: string; symbol: string; side: string; qty: number | null; price: number | null; pnl: number | null; strategy?: string; strategyName?: string; intraday?: boolean }[];
+}
+
+export interface DailyRules {
+  profitTarget: number;
+  lossStop: number;
+  maxLossStreak: number;
+  intraday: Record<string, boolean>;
+  changedBy?: string;
+  changedAt?: string;
 }

@@ -1,6 +1,6 @@
 import { ColorType, createChart, type Time } from 'lightweight-charts';
 import { useEffect, useMemo, useRef } from 'react';
-import { inr, pct } from '../lib/format';
+import { inr, pct, signedInr } from '../lib/format';
 import type { EquityView } from '../lib/types';
 import { useApi } from '../lib/useApi';
 
@@ -35,22 +35,31 @@ export function EquityPanel({ liveEquity }: { liveEquity?: number | null }) {
       handleScale: false,
     });
     const s = c.addAreaSeries({ lineColor: '#22c55e', topColor: 'rgba(34,197,94,0.35)', bottomColor: 'rgba(34,197,94,0.02)', lineWidth: 2, priceLineVisible: false });
+    const closed = v.trades.filter((x) => x.pnl !== null && (x.side === 'SELL' || x.side === 'COVER'));
     const seen = new Map<number, number>();
-    for (const p of v.points) seen.set(t(p.time) as number, p.equity);
+    if (v.points.length >= 2) for (const p of v.points) seen.set(t(p.time) as number, p.equity);
+    else {
+      // No recorded history yet: build the curve from the starting money plus each closed trade's result.
+      let eq = v.start;
+      if (closed.length) seen.set((t(closed[0]!.time) as number) - 60, eq);
+      for (const x of closed) seen.set(t(x.time) as number, (eq += x.pnl!));
+      for (const p of v.points) seen.set(t(p.time) as number, p.equity);
+    }
     if (!seen.size) seen.set(Math.floor(Date.now() / 1000) + IST, v.start);
     const data = [...seen.entries()].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({ time: time as Time, value }));
     s.setData(data);
-    // Dots for closed trades, placed on the curve point at or before the trade.
+    // One dot per curve point that had closed trades (their results added up), green for profit, red for loss.
     const times = data.map((d) => d.time as number);
-    const marks = v.trades
-      .filter((x) => x.pnl !== null && (x.side === 'SELL' || x.side === 'COVER'))
-      .map((x) => {
-        const k = t(x.time) as number;
-        const at = [...times].reverse().find((tt) => tt <= k) ?? times[0]!;
-        return { time: at as Time, position: 'aboveBar' as const, color: x.pnl! >= 0 ? '#22c55e' : '#ef4444', shape: 'circle' as const, text: `${x.pnl! >= 0 ? '+' : ''}${Math.round(x.pnl!)}` };
-      })
-      .sort((a, b) => (a.time as number) - (b.time as number));
-    s.setMarkers(marks);
+    const byTime = new Map<number, number>();
+    for (const x of closed) {
+      const k = t(x.time) as number;
+      const at = [...times].reverse().find((tt) => tt <= k);
+      if (at !== undefined) byTime.set(at, (byTime.get(at) ?? 0) + x.pnl!);
+    }
+    const marks = [...byTime.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([time, pnl]) => ({ time: time as Time, position: 'aboveBar' as const, color: pnl >= 0 ? '#22c55e' : '#ef4444', shape: 'circle' as const, size: 0.6, text: `${pnl >= 0 ? '+' : ''}${Math.round(pnl)}` }));
+    s.setMarkers(marks.length > 40 ? marks.map((m) => ({ ...m, text: '' })) : marks);
     c.timeScale().fitContent();
     return () => c.remove();
   }, [v]);
@@ -58,9 +67,9 @@ export function EquityPanel({ liveEquity }: { liveEquity?: number | null }) {
   return (
     <div className="grid gap-3 md:grid-cols-[minmax(0,15rem)_1fr]">
       <div>
-        <div className="text-xs uppercase tracking-wide text-slate-500">Total P&L</div>
-        <div className={`text-3xl font-bold tabular-nums ${stats && stats.pnl < 0 ? 'text-down' : 'text-up'}`}>{stats ? `${stats.pnl >= 0 ? '+' : ''}${inr(stats.pnl)}` : '—'}</div>
-        <div className="text-xs text-slate-500">{stats ? `account ${inr(stats.last)} · ${stats.roi >= 0 ? '+' : ''}${pct(stats.roi, 2)}` : ''}</div>
+        <div className="text-xs uppercase tracking-wide text-slate-500">Total P&L since the start</div>
+        <div className={`text-3xl font-bold tabular-nums ${stats && stats.pnl < 0 ? 'text-down' : 'text-up'}`}>{stats ? signedInr(stats.pnl) : '—'}</div>
+        <div className="text-xs text-slate-500">{stats && v ? `${inr(v.start)} → ${inr(stats.last)} · ${stats.roi >= 0 ? '+' : ''}${pct(stats.roi, 2)}` : ''}</div>
         <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
           <div><dt className="text-slate-500">Closed trades</dt><dd className="tabular-nums">{stats?.closed ?? '—'}</dd></div>
           <div><dt className="text-slate-500">Win rate</dt><dd className="tabular-nums">{stats && stats.closed ? pct(stats.wins / stats.closed, 0) : '—'}</dd></div>

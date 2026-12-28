@@ -38,10 +38,10 @@ describe('new indicators', () => {
 });
 
 
-describe('only the strategy from the owner\'s document', () => {
-  it('the daily strategy list is exactly EMA 5/48 + RSI + MACD, described, and it trades in the portfolio backtest', () => {
-    expect(STRATEGY_IDS).toEqual(['ema548']);
-    expect(STRATEGIES.map((s) => s.name)).toEqual(['EMA 5/48 + RSI + MACD']);
+describe('daily strategies: the owner\'s document + Momentum leaders', () => {
+  it('the daily strategy list is EMA 5/48 + RSI + MACD and Momentum leaders, described, and it trades in the portfolio backtest', () => {
+    expect(STRATEGY_IDS).toEqual(['ema548', 'momentum']);
+    expect(STRATEGIES.map((s) => s.name)).toEqual(['EMA 5/48 + RSI + MACD', 'Momentum leaders (52-week high breakout)']);
     for (const s of STRATEGIES) expect(s.name && s.buy && s.sell && s.style && s.summary && s.suits).toBeTruthy();
     const candles = Object.fromEntries(['A', 'B', 'C', 'D'].map((s, k) => [s, syntheticCandles(900, { seed: 3 + k * 4 })]));
     const days = candles.A!.map((x) => x.time.toISOString().slice(0, 10));

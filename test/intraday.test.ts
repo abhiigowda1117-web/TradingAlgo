@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { aggregate, breakout15Signal, camarilla, camarillaSignal, fibSignal, IntradayDesk, intradaySettings, orbSignal, type IntradaySignal } from '../src/trading/intraday';
 import type { Candle } from '../src/types';
+import { dailyGuard, readDailyRules, writeDailyRules, type DailyRules } from '../src/trading/dailyRules';
 
 const TODAY = '2026-11-24'; // Tuesday
 /** A 5-minute bar starting at `hhmm` IST on `date`. */
@@ -138,11 +139,11 @@ describe('Fibonacci + 20 EMA (15-minute)', () => {
 });
 
 // ---------------------------------------------------------------- the desk
-function desk(o: { now: string; bars?: Candle[]; ltp?: Record<string, number>; kill?: 'off' | 'halt' | 'flatten'; symbols?: string[]; cfg?: Parameters<typeof intradaySettings>[0]; nifty?: Candle[] | 'fail'; logs?: string[] }) {
+function desk(o: { now: string; bars?: Candle[]; ltp?: Record<string, number>; kill?: 'off' | 'halt' | 'flatten'; symbols?: string[]; cfg?: Parameters<typeof intradaySettings>[0]; nifty?: Candle[] | 'fail'; logs?: string[]; rules?: DailyRules; dayPnl?: number }) {
   const dir = mkdtempSync(join(tmpdir(), 'intraday-'));
   const booked: { amount: number; note: string }[] = [];
   const trades: Record<string, unknown>[] = [];
-  const env = { now: new Date(o.now), ltp: o.ltp ?? {}, kill: o.kill ?? 'off', bars: o.bars ?? [] };
+  const env = { now: new Date(o.now), ltp: o.ltp ?? {}, kill: o.kill ?? 'off', bars: o.bars ?? [], dayPnl: o.dayPnl ?? 0, rules: o.rules };
   const d = new IntradayDesk({
     cfg: intradaySettings(o.cfg),
     stateFile: join(dir, 'intraday.json'),
@@ -163,6 +164,7 @@ function desk(o: { now: string; bars?: Candle[]; ltp?: Record<string, number>; k
     book: (amount, note) => booked.push({ amount, note }),
     record: (t) => trades.push(t),
     killSwitch: () => env.kill,
+    ...(o.rules ? { rules: () => env.rules!, dayPnl: async () => env.dayPnl } : {}),
     log: { info: (m) => o.logs?.push(m), warn: (m) => o.logs?.push(m) },
   });
   return { d, env, booked, trades };
@@ -347,5 +349,75 @@ describe('15-minute breakout + volume (the video\'s 4 rules)', () => {
     t.env.now = new Date(at('09:50'));
     await t.d.tick();
     expect(t.trades.at(-1)).toMatchObject({ reason: 'target +2.5% reached' });
+  });
+});
+
+describe('daily rules: goal, loss stop, losses in a row', () => {
+  const on = { orb930: true, camarilla: true, fib20: true, brk15: true };
+  const rules = (x: Partial<DailyRules> = {}): DailyRules => ({ profitTarget: 1000, lossStop: 1000, maxLossStreak: 2, intraday: { ...on }, ...x });
+
+  it('decides when to stop for the day', () => {
+    expect(dailyGuard(rules(), 500, 0)).toBeUndefined();
+    expect(dailyGuard(rules(), 1000, 0)?.kind).toBe('goal');
+    expect(dailyGuard(rules(), -1000, 0)?.kind).toBe('loss');
+    expect(dailyGuard(rules(), 0, 2)?.kind).toBe('streak');
+    expect(dailyGuard(rules({ profitTarget: 0, lossStop: 0, maxLossStreak: 0 }), 99_999, 9)).toBeUndefined(); // all off
+  });
+
+  it('goal reached: no new trades, and an open trade in profit is protected at its entry price', async () => {
+    const logs: string[] = [];
+    const t = desk({ now: at('09:41'), bars: orbBars, ltp: { ABC: 102.9 }, rules: rules(), dayPnl: 0, logs });
+    await t.d.tick();
+    const p = t.d.open()[0]!;
+    expect(p.stop).toBeLessThan(p.entry);
+    t.env.dayPnl = 1200;
+    t.env.now = new Date(at('09:46'));
+    await t.d.tick();
+    expect(t.d.open()[0]!.stop).toBe(p.entry);
+    expect(logs.some((l) => l.includes("today's goal of ₹1,000 is reached"))).toBe(true);
+    expect(logs.filter((l) => l.includes('goal')).length).toBeGreaterThan(0);
+  });
+
+  it('loss stop reached: no trades open', async () => {
+    const logs: string[] = [];
+    const t = desk({ now: at('09:41'), bars: orbBars, ltp: { ABC: 102.9 }, rules: rules(), dayPnl: -1500, logs });
+    await t.d.tick();
+    expect(t.d.open()).toHaveLength(0);
+    expect(logs.some((l) => l.includes('loss stop'))).toBe(true);
+  });
+
+  it('after 2 losing trades in a row, no new trades that day', async () => {
+    const bars = [...yesterdayHour, ...range, bar(TODAY, '09:30', 98.5, 98.6, 96.5, 96.8), spike(bar(TODAY, '09:35', 97.9, 98.05, 97.2, 97.4))];
+    const logs: string[] = [];
+    const t = desk({ now: at('09:41'), bars, ltp: { ABC: 97.4 }, symbols: ['ABC'], rules: rules({ maxLossStreak: 1 }), logs });
+    await t.d.tick();
+    const p = t.d.open()[0]!;
+    t.env.ltp.ABC = p.stop + 0.1;
+    t.env.now = new Date(at('09:50'));
+    await t.d.tick(); // stopped out: 1 loss in a row
+    expect(t.booked[0]!.amount).toBeLessThan(0);
+    expect(t.d.open()).toHaveLength(0);
+    const before = t.trades.length;
+    t.env.now = new Date(at('09:56'));
+    await t.d.tick();
+    expect(t.trades.length).toBe(before);
+    expect(logs.some((l) => l.includes('1 losing intraday trades in a row: no new intraday trades today'))).toBe(true);
+  });
+
+  it('a strategy switched off on the website does not trade', async () => {
+    const t = desk({ now: at('09:41'), bars: orbBars, ltp: { ABC: 102.9 }, rules: rules({ intraday: { ...on, orb930: false } }) });
+    await t.d.tick();
+    expect(t.d.open().filter((p) => p.strategy === 'orb930')).toHaveLength(0);
+  });
+
+  it('saves changes from the website and refuses bad values', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'rules-')), 'daily-rules.json');
+    const cur = readDailyRules(file, on);
+    expect(cur).toMatchObject({ profitTarget: 1000, lossStop: 1000, maxLossStreak: 2 });
+    const next = writeDailyRules(file, cur, { profitTarget: 1500, intraday: { brk15: false } }, 'abhi');
+    expect(readDailyRules(file, on)).toMatchObject({ profitTarget: 1500, lossStop: 1000, intraday: { brk15: false, orb930: true }, changedBy: 'abhi' });
+    expect(() => writeDailyRules(file, next, { lossStop: -5 }, 'abhi')).toThrow(/Daily loss stop/);
+    expect(() => writeDailyRules(file, next, { maxLossStreak: 1.5 }, 'abhi')).toThrow(/whole number/);
+    expect(() => writeDailyRules(file, next, { intraday: { magic: true } }, 'abhi')).toThrow(/Unknown intraday strategy/);
   });
 });

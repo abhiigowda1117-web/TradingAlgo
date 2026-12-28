@@ -143,6 +143,26 @@ Profit or loss after charges goes into the paper cash. Prices come from Yahoo Fi
 
 **Money:** daily holdings use up to 70% and intraday trades up to 20%, about **90%** in total (`risk.maxTotalExposurePct` + `intraday.allocationPct`, which the settings check caps at 90%). All of these are in `config/trading.json` (`intraday`). The Strategy Lab compares the daily strategy with the NIFTY 50. Free 5-minute history covers only about 60 days, so the intraday strategies are not backtested.
 
+### Daily rules (Risk page)
+- **Daily goal** (default ₹1,000): once today's profit reaches it, no new intraday trades start and open intraday trades are protected at their entry price.
+- **Daily loss stop** (default ₹1,000): once today's loss reaches it, no new intraday trades today.
+- **Stop after losses in a row** (default 2).
+- **On/off switch for each intraday strategy**, next to its paper record (closed trades, win rate, P&L).
+- Saved in `data/daily-rules.json`; the engine reads it on every check. Holdings keep their stop-losses whatever happens. No rule can make every day profitable; these rules lock in good days and cut bad days short.
+
+### Account numbers
+Every page shows the same four numbers:
+- **Account value**.
+- **Today's P&L**: only today, since 9:15.
+- **Total P&L**: every day since the account started with `PAPER_CAPITAL`.
+- **Invested**.
+
+### Momentum leaders (second daily strategy)
+Buys strong companies in a long-term uptrend (50 > 150 > 200-day averages, near the 52-week high) when they break out to a new 20-day high on 1.5x volume.
+- **Exits:** the stop starts at most 8% under the price and trails 12% under the highest close; it also sells if the price closes below the 50-day average.
+- **Based on** the momentum factor behind NSE's Nifty200 Momentum 30 index. NSE reports about 19% a year from 2005 to 2026, against about 15% for the Nifty 200, with deeper falls in bear markets.
+- **How to use it:** choose it on the Strategy Lab page. The nightly study compares it with EMA 5/48 on the NIFTY 200.
+
 ### Live Desk (home page)
 The first page shows the whole desk on one screen, laid out like the trading desk in the reviewed video:
 - **Portfolio:** total P&L, win rate, best trade, fall from peak, and the account's growth curve with a dot for every closed trade. The engine records the account value every 15 minutes in `data/equity.jsonl`.

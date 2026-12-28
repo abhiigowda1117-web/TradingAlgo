@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { ActivityFeed } from '../components/Activity';
+import { AccountStrip } from '../components/AccountStrip';
+import { DailyGoal } from '../components/DailyGoal';
 import { EquityPanel } from '../components/EquityPanel';
 import { OrderBookPanel } from '../components/OrderBook';
 import { StockChart, type ChartLevel, type ChartMarker } from '../components/StockChart';
@@ -108,15 +110,17 @@ export function Desk() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-lg font-semibold">Live Desk</h1>
-          <p className="text-xs text-slate-500">Paper trading · prices delayed (Yahoo Finance) · {it?.strategies.filter((s) => s.on).length ?? 0} intraday + 1 daily strategy</p>
+          <p className="text-xs text-slate-500">Paper trading · prices delayed (Yahoo Finance) · {it?.strategies.filter((s) => s.on).length ?? 0} intraday strategies on + 1 daily strategy</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <Badge color={running ? 'green' : 'red'}>{running ? 'Engine running' : 'Engine stopped'}</Badge>
           {e?.killSwitch && e.killSwitch !== 'off' && <Badge color="red">Kill switch: {e.killSwitch}</Badge>}
-          <span className="rounded-full border border-ink-700 px-2 py-0.5 text-slate-300">Balance <b className="tabular-nums">{e?.equity != null ? inr(e.equity) : '—'}</b></span>
           {!running && <Link to="/engine" className="text-accent hover:underline">Start it →</Link>}
         </div>
       </div>
+
+      <AccountStrip e={e} />
+      <DailyGoal dayPnl={e?.dayPnl} />
 
       <div className="thin-scroll flex gap-2 overflow-x-auto pb-1">
         {tabs.length === 0 ? (
@@ -137,7 +141,7 @@ export function Desk() {
         )}
       </div>
 
-      <Panel title="Portfolio" right={<Link to="/trades" className="text-xs text-accent hover:underline">Trade history</Link>}>
+      <Panel title="Account growth since the start" right={<Link to="/trades" className="text-xs text-accent hover:underline">Trade history</Link>}>
         <EquityPanel liveEquity={e?.equity ?? null} />
       </Panel>
 

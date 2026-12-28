@@ -17,6 +17,9 @@ export interface EngineStatus extends Omit<EngineView, 'positions'> {
   positions: PricedPosition[];
   equity: number | null;
   dayPnl: number | null;
+  /** Paper starting capital, and the change since the account started. */
+  startCapital: number | null;
+  totalPnl: number | null;
   investedPct: number | null;
   priceError?: string;
   mode: 'paper' | 'live';
@@ -55,6 +58,8 @@ export async function engineStatus(
     positions,
     equity,
     dayPnl: equity !== null && view.dayStartEquity !== null ? equity - view.dayStartEquity : null,
+    startCapital: opts.initialCash ?? null,
+    totalPnl: equity !== null && opts.initialCash ? equity - opts.initialCash : null,
     investedPct: equity && invested !== null ? invested / equity : null,
     priceError,
     mode: opts.mode,

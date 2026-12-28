@@ -82,7 +82,7 @@ async function setup(opts: { mode?: 'paper' | 'live'; now?: Date } = {}) {
   const control = new ControlService({ root: ROOT, engineLock: lock, engineStopRequest: join(dir, 'stop-request'), jobsLog: join(dir, 'jobs') }, { tradingMode: opts.mode ?? 'paper', spawn, stopTimeoutMs: 50 });
   const deps: RouteDeps = {
     files, backtestResult: join(dir, 'bt.json'), tradingConfig: tradingCfg, env: { TRADING_MODE: opts.mode ?? 'paper' }, quotes: async () => [],
-    control, manualOrdersDir: join(dir, 'orders'), activeStrategyFile: join(dir, 'active.json'), strategyLabFile: join(dir, 'lab.json'), activeProfileFile: join(dir, 'profile.json'), intradayStateFile: join(dir, 'intraday.json'), alertsFile: join(dir, 'alerts.json'), telegramFetch: (u: string, i?: { body?: string }) => fakeTelegram(u, i), now: () => opts.now ?? OPEN,
+    control, manualOrdersDir: join(dir, 'orders'), activeStrategyFile: join(dir, 'active.json'), strategyLabFile: join(dir, 'lab.json'), activeProfileFile: join(dir, 'profile.json'), intradayStateFile: join(dir, 'intraday.json'), dailyRulesFile: join(dir, 'daily-rules.json'), alertsFile: join(dir, 'alerts.json'), telegramFetch: (u: string, i?: { body?: string }) => fakeTelegram(u, i), now: () => opts.now ?? OPEN,
   };
   const app = createApp({
     db: pool, users, sessions: new SessionRepo(pool, 3_600_000), logs: new SystemLogRepo(pool), allowedOrigins: ['http://localhost:5173'], cookieSecure: false, trustProxy: false,
@@ -260,7 +260,7 @@ describe('website controls: strategy choice', () => {
     writeFileSync(join(s.dir, 'lab.json'), JSON.stringify({ generatedAt: 'x', strategies: [{ id: 'rsi2' }] }));
     const owner = await s.signIn('owner');
     const v = (await (await owner.get('/api/strategies')).json()) as { strategies: { id: string }[]; active: { name: string; source: string }; lab: { strategies: unknown[] }; canControl: boolean };
-    expect(v.strategies.map((x) => x.id)).toEqual(['ema548']);
+    expect(v.strategies.map((x) => x.id)).toEqual(['ema548', 'momentum']);
     expect(v.active).toEqual({ name: 'ema548', source: 'config' });
     expect(v.lab.strategies).toHaveLength(1);
     expect(v.canControl).toBe(true);
@@ -500,5 +500,26 @@ describe('Live Desk data', () => {
     expect((await owner.get('/api/depth?symbol=bad%20sym')).status).toBe(400);
     const activity = await owner.get('/api/activity');
     expect(activity.status).toBe(200);
+  });
+});
+
+describe('daily rules from the website', () => {
+  it('the owner sets the goal, loss stop and strategy switches; view-only accounts cannot; bad values are refused', async () => {
+    const s = await setup();
+    const owner = await s.signIn('owner');
+    expect(await (await owner.get('/api/rules')).json()).toMatchObject({ profitTarget: 1000, lossStop: 1000, maxLossStreak: 2 });
+    const r = await owner.post('/api/control/rules', { profitTarget: 2000, intraday: { brk15: false } });
+    expect(r.status).toBe(200);
+    expect(await (await owner.get('/api/rules')).json()).toMatchObject({ profitTarget: 2000, intraday: { brk15: false }, changedBy: 'owner' });
+    const it = (await (await owner.get('/api/intraday')).json()) as { strategies: { id: string; on: boolean }[]; lossStreak: number };
+    expect(it.strategies.find((x) => x.id === 'brk15')!.on).toBe(false);
+    expect(it.lossStreak).toBe(0);
+    const bad = await owner.post('/api/control/rules', { lossStop: 'lots' });
+    expect(bad.status).toBe(400);
+    const friend = await s.signIn('friend');
+    expect((await friend.post('/api/control/rules', { profitTarget: 1 })).status).toBe(403);
+    const st = (await (await owner.get('/api/engine/status')).json()) as { startCapital: number | null; totalPnl: number | null; equity: number | null };
+    expect(st.startCapital).toBe(500_000);
+    if (st.equity !== null) expect(st.totalPnl).toBeCloseTo(st.equity - 500_000);
   });
 });

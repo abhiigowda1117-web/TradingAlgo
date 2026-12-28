@@ -1,23 +1,16 @@
 import { useEffect, useState } from 'react';
+import { AccountStrip } from '../components/AccountStrip';
 import { Link } from 'react-router';
 import { BullBearArena } from '../components/BullBearFight';
 import { EquityChart } from '../components/EquityChart';
 import { EngineControls } from '../components/Controls';
 import { MoversBoard, moversRefreshMs, TickerTape } from '../components/MarketMovers';
-import { Badge, Card, Empty, ErrorBox, Loading, Stat } from '../components/ui';
-import { ago, inr, inrShort, istTime, num, pct, signedPct, signedPoints, tone } from '../lib/format';
+import { Badge, Card, Empty, ErrorBox, Loading } from '../components/ui';
+import { ago, inr, istTime, num, signedPct, signedPoints, tone } from '../lib/format';
 import type { DashboardSummary, MarketMovers, MarketOverview, Watchlist } from '../lib/types';
 import { useApi } from '../lib/useApi';
 import { EngineBadge } from './Engine';
 
-
-/** Stop-loss orders protecting holdings are normal and stay open; other orders are still being filled. */
-function openOrdersText(orders: { kind: string }[]) {
-  const stops = orders.filter((o) => o.kind === 'stop').length;
-  const other = orders.length - stops;
-  const parts = [stops ? `protected by ${stops} stop-loss order${stops > 1 ? 's' : ''}` : '', other ? `${other} order${other > 1 ? 's' : ''} being filled` : ''].filter(Boolean);
-  return parts.length ? parts.join(' · ') : 'no orders waiting';
-}
 
 export function Dashboard() {
   const summary = useApi<DashboardSummary>('/api/dashboard/summary', 60_000);
@@ -35,16 +28,7 @@ export function Dashboard() {
       <BullBearArena />
       <TickerTape data={movers.data} />
       {summary.error && <ErrorBox message={summary.error} />}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat
-          label="Paper equity"
-          value={e?.equity == null ? '—' : inrShort(e.equity)}
-          sub={e && !e.paperAccountStarted ? 'Starting capital; no paper trades yet' : e?.priceError ? 'Prices unavailable right now' : 'Cash + positions at delayed prices'}
-        />
-        <Stat label="Cash" value={e?.cash == null ? '—' : inrShort(e.cash)} sub={e?.investedPct != null ? `${pct(e.investedPct)} invested` : undefined} />
-        <Stat label="Today's P&L" value={e?.dayPnl == null ? '—' : inr(e.dayPnl)} valueClass={tone(e?.dayPnl)} sub="vs. equity at the day's start" />
-        <Stat label="Open positions" value={e ? String(e.positions.length) : '—'} sub={e ? openOrdersText(e.openOrders) : undefined} />
-      </div>
+      <AccountStrip e={e} />
 
       <MoversBoard data={movers.data} error={movers.error} />
 

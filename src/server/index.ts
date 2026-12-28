@@ -137,6 +137,7 @@ const routeDeps: RouteDeps = {
   strategyLabFile: paths.strategyLab,
   activeProfileFile: paths.activeProfile,
   intradayStateFile: paths.intradayState,
+  dailyRulesFile: paths.dailyRules,
   alertsFile: paths.alerts,
   equityFile: paths.equityHistory,
   depth: (symbol) => prices.depth(symbol),

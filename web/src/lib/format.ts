@@ -33,3 +33,7 @@ export const ago = (seconds: number | null | undefined) => {
   if (seconds < 172800) return `${Math.round(seconds / 3600)} h ago`;
   return `${Math.round(seconds / 86400)} days ago`;
 };
+
+/** Signed rupees for profit and loss: +₹607, −₹5,274. */
+export const signedInr = (v: number | null | undefined, dp = 0) =>
+  ok(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${Math.abs(v).toLocaleString('en-IN', { minimumFractionDigits: dp, maximumFractionDigits: dp })}` : NA;

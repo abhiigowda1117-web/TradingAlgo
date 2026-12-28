@@ -1,4 +1,5 @@
 import { loadWatchlist } from '../study/watchlist';
+import { readDailyRules, writeDailyRules } from '../trading/dailyRules';
 import type { ChartYahooInterval, QuoteSnapshot } from '../research/companyUpdate';
 import type { Candle } from '../research/types';
 import { describeQuotes, type DepthView, type PriceSourceInfo } from './services/prices';
@@ -65,6 +66,8 @@ export interface RouteDeps {
   equityFile?: string;
   /** Phone alert settings (Telegram bot); the token never leaves the server. */
   alertsFile?: string;
+  /** The owner's daily rules (daily goal, loss stop, loss streak, intraday strategy switches). */
+  dailyRulesFile?: string;
   /** For tests: replaces the network call to Telegram. */
   telegramFetch?: FetchFn;
   /** The intraday desk's state file (open intraday trades). */
@@ -181,6 +184,15 @@ export function apiActions(d: RouteDeps): ApiActions {
       }
       return { sent: true };
     },
+    '/api/control/rules': (b, s) => {
+      if (!d.dailyRulesFile) throw new HttpError(503, 'Daily rules are not available on this server');
+      const current = readDailyRules(d.dailyRulesFile, intradaySettings(d.tradingConfig.intraday).strategies);
+      try {
+        return writeDailyRules(d.dailyRulesFile, current, b, s.username);
+      } catch (e) {
+        throw new HttpError(400, (e as Error).message);
+      }
+    },
     '/api/control/alerts/off': () => {
       writeAlerts(alertsFile(), {});
       return alertsView(alertsFile());
@@ -296,15 +308,16 @@ export function apiRoutes(d: RouteDeps): ApiRoutes {
       const trades = dashboardTrades(d.files, 500)
         .filter((t) => t.price !== null)
         .reverse()
-        .map((t) => ({ time: t.time, symbol: t.symbol, side: t.side, qty: t.qty, price: t.price, pnl: t.pnl, strategyName: t.strategyName, intraday: t.intraday }));
+        .map((t) => ({ time: t.time, symbol: t.symbol, side: t.side, qty: t.qty, price: t.price, pnl: t.pnl, strategy: t.strategy, strategyName: t.strategyName, intraday: t.intraday }));
       return { start, points, trades };
     },
     '/api/alerts': () => (d.alertsFile ? alertsView(d.alertsFile) : { telegram: { configured: false, connected: false, botName: null } }),
     '/api/activity': () => readActivity(d.files.engineLog, 150),
+    '/api/rules': () => readDailyRules(d.dailyRulesFile, intradaySettings(d.tradingConfig.intraday).strategies),
     '/api/intraday': async () => {
       const cfg = intradaySettings(d.tradingConfig.intraday);
       const today = istParts(now()).date;
-      let state: { day?: string; trades?: number; positions?: Record<string, IntradayPosition> } | null = null;
+      let state: { day?: string; trades?: number; positions?: Record<string, IntradayPosition>; lossStreak?: number; stoppedFor?: string } | null = null;
       if (d.intradayStateFile && existsSync(d.intradayStateFile)) {
         try {
           state = JSON.parse(readFileSync(d.intradayStateFile, 'utf8'));
@@ -325,12 +338,14 @@ export function apiRoutes(d: RouteDeps): ApiRoutes {
       return {
         enabled: cfg.enabled && d.env.TRADING_MODE !== 'live',
         settings: { allocationPct: cfg.allocationPct, riskPerTrade: cfg.riskPerTrade, maxPositionPct: cfg.maxPositionPct, maxTradesPerDay: cfg.maxTradesPerDay, lastEntry: cfg.lastEntry, squareOff: cfg.squareOff },
-        strategies: INTRADAY_STRATEGIES.map((x) => ({ ...x, on: cfg.strategies[x.id] })),
+        strategies: INTRADAY_STRATEGIES.map((x) => ({ ...x, on: readDailyRules(d.dailyRulesFile, cfg.strategies).intraday[x.id] })),
         positions: open.map((p) => {
           const px = last[p.symbol] ?? null;
           return { ...p, last: px, pnl: px === null ? null : (p.side === 'long' ? px - p.entry : p.entry - px) * p.qty };
         }),
         tradesToday: state?.day === today ? state.trades ?? 0 : 0,
+        lossStreak: state?.day === today ? state.lossStreak ?? 0 : 0,
+        stoppedFor: state?.day === today ? state.stoppedFor ?? null : null,
         closedToday: closed.map((t) => ({ time: String(t.time), symbol: String(t.symbol), side: String(t.side), qty: Number(t.qty), price: Number(t.price), pnl: Number(t.pnl), reason: String(t.reason ?? ''), strategy: String(t.strategy ?? '') })),
         realizedToday: closed.reduce((a, t) => a + Number(t.pnl), 0),
       };

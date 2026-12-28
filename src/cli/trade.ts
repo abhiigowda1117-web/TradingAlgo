@@ -1,4 +1,5 @@
 import { loadTradingConfig, paths } from '../config';
+import { readDailyRules } from '../trading/dailyRules';
 import { broker, loadEnv, marketData } from '../factory';
 import { YahooData } from '../data/yahoo';
 import { appendFileSync } from 'node:fs';
@@ -71,6 +72,12 @@ if (intradayCfg.enabled && theBroker instanceof PaperBroker) {
       alert(tradeAlertText(t, INTRADAY_STRATEGIES.find((s) => s.id === t.strategy)?.name));
     },
     killSwitch: () => engine.killSwitch(),
+    rules: () => readDailyRules(paths.dailyRules, intradayCfg.strategies),
+    dayPnl: async () => {
+      const start = engine.state.dayStartEquity;
+      if (!(typeof start === 'number' && start > 0)) throw new Error('day-start account value not known yet');
+      return (await engine.equity()).equity - start;
+    },
     blocked: () => (engine.state.haltedOn === istParts(new Date()).date ? 'daily loss limit reached' : undefined),
     log,
   });

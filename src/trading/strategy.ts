@@ -1,6 +1,6 @@
 import type { StrategyConfig } from '../config';
 import type { Candle } from '../types';
-import { atr, ema, lowest, rsi } from './indicators';
+import { atr, ema, highest, lowest, priorAverage, priorHighest, rsi, sma } from './indicators';
 import { DEFAULT_STRATEGY, isStrategyName, STRATEGY_IDS, type StrategyName } from './strategyIds';
 
 /**
@@ -72,6 +72,8 @@ export function macdLines(closes: number[]): { macd: number[]; signal: number[] 
 export const TARGET_R = 2;
 /** Stop below the lowest low of the last 5 sessions ("below the recent lowest price"), at least 0.5% away. */
 const SWING_BARS = 5;
+/** Momentum leaders: at most 8% risk at the start; the stop then trails 12% under the highest close. */
+const MOM = { maxStopPct: 0.08, trailPct: 0.12, nearHighPct: 0.15, aboveLowPct: 0.3, breakoutBars: 20, volumeX: 1.5 };
 
 const DEFS: Record<StrategyName, StrategyDef> = {
   ema548: {
@@ -117,6 +119,54 @@ const DEFS: Record<StrategyName, StrategyDef> = {
       const ps = ind.macdSignal![i - 1];
       if (!nan(m, s) && pm !== undefined && ps !== undefined && !nan(pm, ps) && pm >= ps && m < s) return { exit: true, reason: 'MACD crossed below its signal line' };
       return { exit: false, stop: t.stop, highestClose };
+    },
+  },
+  momentum: {
+    id: 'momentum',
+    name: 'Momentum leaders (52-week high breakout)',
+    style: 'Momentum (daily, holds shares for weeks)',
+    summary:
+      'The approach behind NSE\'s Nifty200 Momentum 30 index and well-known growth-stock traders: buy the strongest companies (in a clear long-term uptrend, close to their 52-week high) when they break out to a new 20-day high on heavy volume. Small losses are cut fast; winners are held with a trailing stop.',
+    buy: 'All of: close above the 50-day average, the 50-day above the 150-day and the 150-day above the 200-day average; the 200-day average rising for a month; the close within 15% of the 52-week high and at least 30% above the 52-week low; and a breakout: the close above the previous 20-day high on at least 1.5x the 50-day average volume. Stop-loss below the 10-day low, never more than 8% under the price.',
+    sell: 'The first of: the stop-loss, which trails 12% under the highest close since buying (it never moves down); or the close falls below the 50-day average (the uptrend has broken).',
+    suits: 'Rising markets with clear leaders. It loses small amounts in choppy markets, and the engine\'s market filter stops new buys when the NIFTY 50 is below its 200-day average.',
+    inspiredBy: 'NSE Nifty200 Momentum 30 index (momentum factor); the published "trend template" of US growth-stock traders',
+    source: 'NSE Indices, Nifty200 Momentum 30 methodology and momentum whitepaper (Apr 2005 to Feb 2026: about 19.2% a year vs about 15.1% for the Nifty 200, with deeper falls in bear markets). The trend rules (50/150/200-day averages, near the 52-week high) are the widely published trend template; this is a rule-based adaptation, not the index itself.',
+    warmup: () => 272,
+    extras(c) {
+      const closes = c.map((x) => x.close);
+      return {
+        sma50: sma(closes, 50),
+        sma150: sma(closes, 150),
+        sma200: sma(closes, 200),
+        hi252: highest(c.map((x) => x.high), 252),
+        lo252: lowest(c.map((x) => x.low), 252),
+        hi20: priorHighest(closes, MOM.breakoutBars),
+        vol50: priorAverage(c.map((x) => x.volume), 50),
+        low10: lowest(c.map((x) => x.low), 10),
+      };
+    },
+    entry(c, ind, i) {
+      if (i < 21) return notReady;
+      const bar = c[i]!;
+      const [s50, s150, s200, s200ago, hi, lo, hi20, v50, low10] = [ind.sma50![i]!, ind.sma150![i]!, ind.sma200![i]!, ind.sma200![i - 21]!, ind.hi252![i]!, ind.lo252![i]!, ind.hi20![i]!, ind.vol50![i]!, ind.low10![i]!];
+      if (nan(s50, s150, s200, s200ago, hi, lo, hi20, v50, low10)) return notReady;
+      if (!(bar.close > s50 && s50 > s150 && s150 > s200)) return { enter: false, reason: 'not in a clear long-term uptrend (50 > 150 > 200-day averages)' };
+      if (!(s200 > s200ago)) return { enter: false, reason: '200-day average not rising' };
+      if (bar.close < hi * (1 - MOM.nearHighPct)) return { enter: false, reason: `more than ${MOM.nearHighPct * 100}% below the 52-week high` };
+      if (bar.close < lo * (1 + MOM.aboveLowPct)) return { enter: false, reason: `less than ${MOM.aboveLowPct * 100}% above the 52-week low` };
+      if (!(bar.close > hi20)) return { enter: false, reason: 'no breakout above the 20-day high' };
+      if (!(v50 > 0 && bar.volume >= MOM.volumeX * v50)) return { enter: false, reason: `breakout volume below ${MOM.volumeX}x the 50-day average` };
+      const stop = Math.max(low10 * 0.999, bar.close * (1 - MOM.maxStopPct));
+      if (!(stop < bar.close * 0.995)) return { enter: false, reason: 'stop-loss too close to the price' };
+      return { enter: true, stop, reason: `breakout to a 20-day high on ${(bar.volume / v50).toFixed(1)}x volume, ${((1 - bar.close / hi) * 100).toFixed(1)}% from the 52-week high, uptrend 50 > 150 > 200` };
+    },
+    exit(c, ind, i, t) {
+      const close = c[i]!.close;
+      const highestClose = Math.max(t.highestClose, close);
+      const s50 = ind.sma50![i]!;
+      if (!Number.isNaN(s50) && close < s50) return { exit: true, reason: 'closed below the 50-day average (uptrend broken)' };
+      return { exit: false, stop: Math.max(t.stop, highestClose * (1 - MOM.trailPct)), highestClose };
     },
   },
 };

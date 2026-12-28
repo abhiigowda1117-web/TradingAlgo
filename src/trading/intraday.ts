@@ -4,6 +4,7 @@ import type { Candle } from '../types';
 import { writeJsonAtomic } from '../util/fs';
 import { hhmm, istParts } from '../util/time';
 import { ema } from './indicators';
+import { dailyGuard, type DailyRules } from './dailyRules';
 
 /**
  * The intraday desk: the three intraday strategies from the owner's strategy document, PAPER only.
@@ -304,6 +305,9 @@ interface DeskState {
   trades: number;
   lastScan?: string;
   seq: number;
+  /** Losing intraday trades in a row today, and the daily rule that stopped trading today (logged once). */
+  lossStreak?: number;
+  stoppedFor?: string;
 }
 
 export interface IntradayDeps {
@@ -324,6 +328,10 @@ export interface IntradayDeps {
   record: (trade: Record<string, unknown>) => void;
   /** "off", "halt" (no new trades) or "flatten" (close everything now). */
   killSwitch: () => 'off' | 'halt' | 'flatten';
+  /** The owner's daily rules (goal, loss stop, loss streak, strategy switches), read on every check. */
+  rules?: () => DailyRules;
+  /** Today's profit or loss of the whole account (holdings + closed intraday trades). */
+  dayPnl?: () => Promise<number>;
   /** A reason that blocks new trades (e.g. the daily loss limit), if any. */
   blocked?: () => string | undefined;
   log: { info: (m: string) => void; warn: (m: string) => void };
@@ -368,7 +376,7 @@ export class IntradayDesk {
       return;
     }
     if (this.state.day !== t.date) {
-      this.state = { ...this.state, day: t.date, done: [], trades: 0, lastScan: undefined };
+      this.state = { ...this.state, day: t.date, done: [], trades: 0, lastScan: undefined, lossStreak: 0, stoppedFor: undefined };
       this.save();
     }
     const ks = this.d.killSwitch();
@@ -386,7 +394,45 @@ export class IntradayDesk {
     if (ks !== 'off') return;
     const block = this.d.blocked?.();
     if (block) return this.d.log.warn(`Intraday: no new trades (${block})`);
+    if (await this.dailyRulesStop()) return;
     await this.scan(now, t.date);
+  }
+
+  /** Applies the daily goal / loss stop / loss streak. Returns true when no new trades may open today. */
+  private async dailyRulesStop(): Promise<boolean> {
+    if (!this.d.rules) return false;
+    let pnl = 0;
+    try {
+      pnl = this.d.dayPnl ? await this.d.dayPnl() : 0;
+    } catch (e) {
+      this.d.log.warn(`Intraday: today's profit or loss unavailable (${(e as Error).message}); no new trades this round`);
+      return true;
+    }
+    const guard = dailyGuard(this.d.rules(), pnl, this.state.lossStreak ?? 0);
+    if (!guard) return false;
+    if (guard.kind === 'goal') this.lockProfits();
+    if (this.state.stoppedFor !== guard.kind) {
+      this.state.stoppedFor = guard.kind;
+      this.save();
+      this.d.log.warn(`Intraday RISK: ${guard.reason}`);
+    }
+    return true;
+  }
+
+  /** Goal reached: open intraday trades in profit get their stop moved to the entry price (break-even). */
+  private lockProfits() {
+    let moved = false;
+    for (const p of this.open()) {
+      if (p.side === 'long' && p.stop < p.entry) {
+        p.stop = p.entry;
+        moved = true;
+      } else if (p.side === 'short' && p.stop > p.entry) {
+        p.stop = p.entry;
+        moved = true;
+      }
+      if (moved) this.d.log.info(`Intraday RISK: ${p.symbol} stop moved to the entry price ₹${p.entry.toFixed(2)} to lock in today's goal`);
+    }
+    if (moved) this.save();
   }
 
   /** Stop-loss and target checks for open trades at the latest price. */
@@ -427,6 +473,8 @@ export class IntradayDesk {
     const pnl = gross - charges;
     delete this.state.positions[p.id];
     this.save();
+    this.state.lossStreak = pnl < 0 ? (this.state.lossStreak ?? 0) + 1 : 0;
+    this.save();
     this.d.book(pnl, `intraday ${p.symbol} ${p.strategy}`);
     this.d.record({ symbol: p.symbol, side: p.side === 'long' ? 'SELL' : 'COVER', qty: p.qty, price: exit, entryPrice: p.entry, pnl, reason, strategy: p.strategy, intraday: true });
     this.d.log.info(`Intraday ${p.side === 'long' ? 'SELL' : 'COVER'} ${p.symbol} ${p.qty} @ ₹${exit.toFixed(2)} (${reason}); P&L ₹${pnl.toFixed(0)} after charges [${INTRADAY_STRATEGIES.find((s) => s.id === p.strategy)!.name}]`);
@@ -436,7 +484,8 @@ export class IntradayDesk {
     const cfg = this.d.cfg;
     const symbols = this.d.symbols();
     if (!symbols.length) return;
-    const enabled = INTRADAY_STRATEGIES.filter((s) => cfg.strategies[s.id]);
+    const on = this.d.rules?.().intraday ?? cfg.strategies;
+    const enabled = INTRADAY_STRATEGIES.filter((s) => on[s.id]);
     let equity: number;
     try {
       equity = await this.d.equity();

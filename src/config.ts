@@ -26,6 +26,7 @@ export const paths = {
   activeProfile: resolve(ROOT, 'data/active-profile.json'),
   engineWanted: resolve(ROOT, 'data/engine.wanted'),
   intradayState: resolve(ROOT, 'data/intraday.json'),
+  dailyRules: resolve(ROOT, 'data/daily-rules.json'),
   universeCache: resolve(ROOT, 'data/universe.json'),
   alerts: resolve(ROOT, 'data/alerts.json'),
   equityHistory: resolve(ROOT, 'data/equity.jsonl'),
