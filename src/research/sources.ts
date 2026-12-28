@@ -51,13 +51,26 @@ export function mapProfile(symbol: string, qs: Record<string, Record<string, unk
   };
 }
 
+/**
+ * Revenue for any kind of company. Yahoo often leaves "total revenue" empty, mostly for banks and finance
+ * companies: then operating revenue is used; for banks, total income (interest income + other income),
+ * as Indian banks report it; for insurers, premiums earned.
+ */
+export function revenueOf(row: Record<string, unknown>): number | null {
+  const direct = nul(row.totalRevenue) ?? nul(row.operatingRevenue);
+  if (direct !== null) return direct;
+  const interest = nul(row.interestIncome);
+  if (interest !== null) return interest + (nul(row.nonInterestIncome) ?? 0);
+  return nul(row.totalPremiumsEarned);
+}
+
 /** One row of Yahoo's fundamentalsTimeSeries ("all" module) mapped onto a statement period. */
 export function mapStatement(row: Record<string, unknown>): StatementPeriod {
   const d = row.date instanceof Date ? row.date : new Date(String(row.date));
   const capex = nul(row.capitalExpenditure);
   return {
     periodEnd: d.toISOString().slice(0, 10),
-    revenue: nul(row.totalRevenue),
+    revenue: revenueOf(row),
     operatingIncome: nul(row.operatingIncome),
     netIncome: nul(row.netIncome) ?? nul(row.netIncomeCommonStockholders),
     eps: nul(row.dilutedEPS) ?? nul(row.basicEPS),

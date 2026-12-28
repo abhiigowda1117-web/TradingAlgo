@@ -226,7 +226,7 @@ function Report({ r }: { r: ResearchReport }) {
         <h3 className="mb-2 mt-5 text-sm font-semibold text-slate-300">Growth</h3>
         <MetricTable metrics={f.growth} />
         <div className="mt-5 grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
-          {([['Annual revenue & net profit', f.annual], ['Quarterly revenue & net profit', f.quarterly]] as const).map(([title, rows]) => (
+          {([['Annual revenue & net profit', f.annual.filter((p) => p.revenue !== null || p.netIncome !== null)], ['Quarterly revenue & net profit', f.quarterly.filter((p) => p.revenue !== null || p.netIncome !== null)]] as const).map(([title, rows]) => (
             <div key={title}>
               <h3 className="mb-2 text-sm font-semibold text-slate-300">{title} <span className="font-normal text-slate-500">(Reported)</span></h3>
               {rows.length ? <Bars periods={rows.map((p) => p.periodEnd)} series={[{ label: 'Revenue', color: '#2f7dff', values: rows.map((p) => p.revenue) }, { label: 'Net profit', color: '#22c55e', values: rows.map((p) => p.netIncome) }]} /> : <Empty>{NA}</Empty>}

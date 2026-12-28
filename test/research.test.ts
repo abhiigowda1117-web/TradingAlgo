@@ -96,6 +96,16 @@ describe('research data mapping', () => {
     expect(s.netIncome).toBeNull();
     expect(s.ebit).toBeNull();
   });
+
+  it('revenue when Yahoo leaves "total revenue" empty: operating revenue; banks: interest + other income; insurers: premiums', () => {
+    const d = new Date('2025-03-31T00:00:00Z');
+    expect(mapStatement({ date: d, operatingRevenue: 90 }).revenue).toBe(90);
+    expect(mapStatement({ date: d, interestIncome: 800, nonInterestIncome: 200, netIncome: 150 }).revenue).toBe(1000);
+    expect(mapStatement({ date: d, interestIncome: 800 }).revenue).toBe(800);
+    expect(mapStatement({ date: d, totalPremiumsEarned: 50 }).revenue).toBe(50);
+    expect(mapStatement({ date: d, totalRevenue: 100, interestIncome: 5 }).revenue).toBe(100);
+    expect(mapStatement({ date: d, netIncome: 5 }).revenue).toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------- fundamentals
