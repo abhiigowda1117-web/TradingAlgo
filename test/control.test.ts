@@ -399,27 +399,28 @@ describe('invest-80 settings', () => {
     expect(applyPresets(p, 'paper')).toEqual([]);
   });
 
-  it('the shipped limits use about 90% of the money: 70% daily holdings + 20% intraday, 1% risk per trade', async () => {
+  it('the shipped limits use all the money: 80% daily holdings (up to 15 stocks) + 20% intraday, 1% risk per trade', async () => {
     const { loadTradingConfig } = await import('../src/config');
     const { intradaySettings } = await import('../src/trading/intraday');
     const cfg = loadTradingConfig();
     const it = intradaySettings(cfg.intraday);
-    expect(cfg.risk.maxTotalExposurePct).toBe(0.7);
+    expect(cfg.risk.maxTotalExposurePct).toBe(0.8);
+    expect(cfg.risk.maxOpenPositions).toBe(15);
     expect(it.allocationPct).toBe(0.2);
-    expect(cfg.risk.maxTotalExposurePct + it.allocationPct).toBeCloseTo(0.9);
+    expect(cfg.risk.maxTotalExposurePct + it.allocationPct).toBeCloseTo(1);
     expect(cfg.risk.riskPerTrade).toBe(0.01);
     expect(it.riskPerTrade).toBe(0.01);
     expect(cfg.risk.maxDailyLossPct).toBe(0.02);
   });
 
-  it('refuses settings that would use more than 90%', async () => {
+  it('refuses settings that would use more than all the money (no leverage)', async () => {
     const { loadTradingConfig, paths } = await import('../src/config');
     const { readFileSync: read } = await import('node:fs');
     const dir = mkdtempSync(join(tmpdir(), 'cfg90-'));
     const raw = JSON.parse(read(paths.tradingConfig, 'utf8'));
     raw.intraday.allocationPct = 0.3;
     writeFileSync(join(dir, 'trading.json'), JSON.stringify(raw));
-    expect(() => loadTradingConfig(join(dir, 'trading.json'))).toThrow(/must not exceed 0.9/);
+    expect(() => loadTradingConfig(join(dir, 'trading.json'))).toThrow(/must not exceed 1 /);
   });
 });
 

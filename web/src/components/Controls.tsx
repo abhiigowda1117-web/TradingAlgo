@@ -105,7 +105,7 @@ export function EngineControls({ compact = false }: { compact?: boolean }) {
       </div>
       {!compact && c.autopilot && !live && (
         <p className="rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-sm text-slate-200">
-          🤖 <b>Autopilot on:</b> every trading day AlgoTrade analyses the companies from 08:45 IST. <b>Daily:</b> EMA 5/48 + RSI + MACD buys and sells holdings at 15:10 IST (up to {c.maxOpenPositions ?? 12} companies, up to about 70% of the money). <b>Intraday:</b> Fibonacci + 20 EMA, Camarilla pivots and the 9:30 opening range trade long and short from 9:30, using up to 20%, all closed by 15:15. Every trade has a stop-loss. If the computer restarts, the engine starts again by itself. Press <b>Stop engine</b> to switch autopilot off.
+          🤖 <b>Autopilot on:</b> every trading day AlgoTrade analyses the companies from 08:45 IST. <b>Daily:</b> EMA 5/48 + RSI + MACD and Momentum leaders buy and sell holdings at 15:10 IST (up to {c.maxOpenPositions ?? 15} companies, up to 80% of the money). <b>Intraday:</b> Fibonacci + 20 EMA, Camarilla pivots and the 9:30 opening range trade long and short from 9:30, using up to 20%, all closed by 15:15. Every trade has a stop-loss. If the computer restarts, the engine starts again by itself. Press <b>Stop engine</b> to switch autopilot off.
         </p>
       )}
       {live && <ErrorBox message='TRADING_MODE in .env is "live". The website only runs the engine in paper mode; its buttons are disabled.' />}
@@ -262,7 +262,7 @@ export function SellButton({ symbol, control, reload }: { symbol: string; contro
 }
 
 const JOB_TEXT: Record<JobView['job'], { button: string; running: string; what: string }> = {
-  study: { button: '↻ Refresh watchlist now', running: 'Studying the NIFTY 200 companies (about 10 minutes)…', what: 'Studies the top 200 companies (NIFTY 200, about 10 minutes) and saves a new watchlist of the best 20 for the engine.' },
+  study: { button: '↻ Refresh watchlist now', running: 'Studying the NIFTY 200 companies (about 10 minutes)…', what: 'Studies the top 200 companies (NIFTY 200, about 10 minutes) and saves a new watchlist of the best 40 for the engine.' },
   backtest: { button: '▶ Run backtest now', running: 'Running the backtest…', what: 'Re-runs the portfolio backtest of the active strategy against the NIFTY 50 (a few minutes) and updates the charts.' },
   lab: { button: '▶ Compare all strategies', running: 'Comparing 5 strategies…', what: 'Backtests every strategy on the same stocks, period, costs and risk rules, against the NIFTY 50 (a few minutes).' },
 };

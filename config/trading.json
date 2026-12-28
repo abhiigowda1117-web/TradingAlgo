@@ -13,8 +13,8 @@
   "risk": {
     "riskPerTrade": 0.01,
     "maxPositionPct": 0.2,
-    "maxTotalExposurePct": 0.7,
-    "maxOpenPositions": 12,
+    "maxTotalExposurePct": 0.8,
+    "maxOpenPositions": 15,
     "maxDailyLossPct": 0.02,
     "maxOrderValue": 200000,
     "maxPriceDeviationPct": 0.03

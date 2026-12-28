@@ -126,3 +126,23 @@ describe('engine', () => {
     expect(restarted.state.lastEvaluated).toBe('2026-10-29');
   });
 });
+
+describe('both daily strategies buy', () => {
+  it('a stock without a signal from the active strategy is bought by the other one; switched off, only the active one buys', async () => {
+    const { writeActiveStrategy } = await import('../src/trading/activeStrategy');
+    const { join } = await import('node:path');
+    const f = fixture();
+    const active = join(f.dir, 'active.json');
+    writeActiveStrategy(active, 'momentum', 'owner'); // momentum gives no signal on this chart; EMA 5/48 does
+    const e = new (await import('../src/trading/engine')).Engine({ broker: f.broker, market: f.market, cfg: f.cfg, paths: { ...f.paths, activeStrategy: active }, now: () => f.clock, wait: async () => {} });
+    expect(await e.tick()).toBe('ok');
+    expect(e.state.positions.SYN).toMatchObject({ strategy: 'ema548' });
+
+    const g = fixture({ cfg: { ...f.cfg, strategy: { ...f.cfg.strategy, combine: false } } });
+    const active2 = join(g.dir, 'active.json');
+    writeActiveStrategy(active2, 'momentum', 'owner');
+    const e2 = new (await import('../src/trading/engine')).Engine({ broker: g.broker, market: g.market, cfg: g.cfg, paths: { ...g.paths, activeStrategy: active2 }, now: () => g.clock, wait: async () => {} });
+    expect(await e2.tick()).toBe('ok');
+    expect(e2.state.positions.SYN).toBeUndefined();
+  });
+});

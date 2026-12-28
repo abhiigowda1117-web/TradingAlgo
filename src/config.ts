@@ -67,6 +67,11 @@ export interface StudyConfig {
 export interface StrategyConfig {
   /** Which strategy's rules to use (default emaTrend). The rest are emaTrend's settings; ATR settings are shared by all. */
   name?: StrategyName;
+  /**
+   * Use every daily strategy for new buys (default true): the active one is checked first, then the
+   * others, and a stock is bought by the first one that signals. false: only the active strategy.
+   */
+  combine?: boolean;
   fastEma: number;
   slowEma: number;
   trendEma: number;
@@ -154,7 +159,9 @@ export function loadTradingConfig(path = paths.tradingConfig): TradingConfig {
   if (!Number.isInteger(it.maxTradesPerDay) || it.maxTradesPerDay < 0 || it.maxTradesPerDay > 50) errors.push('intraday.maxTradesPerDay must be a whole number from 0 to 50');
   if (!(it.minVolumeRatio >= 0 && it.minVolumeRatio <= 10)) errors.push('intraday.minVolumeRatio must be from 0 (off) to 10');
   if (typeof it.marketFilter !== 'boolean') errors.push('intraday.marketFilter must be true or false');
-  if (!(cfg.risk.maxTotalExposurePct + it.allocationPct <= 0.9 + 1e-9)) errors.push('risk.maxTotalExposurePct + intraday.allocationPct must not exceed 0.9 (90% of the money)');
+  // Never more than all of the money: no borrowing or leverage. Charges are paid from cash; an order that
+  // cannot be paid for is made smaller (positionSize checks the cash).
+  if (!(cfg.risk.maxTotalExposurePct + it.allocationPct <= 1 + 1e-9)) errors.push('risk.maxTotalExposurePct + intraday.allocationPct must not exceed 1 (100% of the money; no leverage)');
   for (const k of ['lastEntry', 'squareOff'] as const) if (!/^\d{2}:\d{2}$/.test(it[k]) || it[k] > '15:20') errors.push(`intraday.${k} must be a time like 15:15, no later than 15:20`);
   if (errors.length) throw new Error(`Invalid ${path}:\n  - ${errors.join('\n  - ')}`);
   return cfg;

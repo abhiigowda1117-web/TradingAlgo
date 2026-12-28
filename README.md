@@ -141,7 +141,7 @@ Every intraday trade:
 
 Profit or loss after charges goes into the paper cash. Prices come from Yahoo Finance, delayed by about 15 minutes, so intraday paper results are only indicative.
 
-**Money:** daily holdings use up to 70% and intraday trades up to 20%, about **90%** in total (`risk.maxTotalExposurePct` + `intraday.allocationPct`, which the settings check caps at 90%). All of these are in `config/trading.json` (`intraday`). The Strategy Lab compares the daily strategy with the NIFTY 50. Free 5-minute history covers only about 60 days, so the intraday strategies are not backtested.
+**Money:** daily holdings use up to 80% and intraday trades up to 20%: **all the money** (`risk.maxTotalExposurePct` + `intraday.allocationPct`). The settings check refuses more than 100%, so there is never borrowing or leverage. Charges are paid from cash, and an order is made smaller if it cannot be paid for. Both daily strategies buy (`strategy.combine`, default on): the active one is checked first, then the other, on the top 40 companies from the study. All of these are in `config/trading.json` (`intraday`). The Strategy Lab compares the daily strategy with the NIFTY 50. Free 5-minute history covers only about 60 days, so the intraday strategies are not backtested.
 
 ### Daily rules (Risk page)
 - **Daily goal** (default ₹1,000): once today's profit reaches it, no new intraday trades start and open intraday trades are protected at their entry price.
@@ -332,8 +332,8 @@ The dashboard shows the same content with charts.
 |---|---|---|
 | `riskPerTrade` | 1% | Max loss per trade if the stop is hit, as a share of equity |
 | `maxPositionPct` | 20% | Max size of one position |
-| `maxTotalExposurePct` | 70% | Max combined value of all daily holdings (intraday trades use up to another 20%) |
-| `maxOpenPositions` | 12 | Counts orders still in flight. Daily holdings use up to 70% (`maxTotalExposurePct`); intraday trades another 20% |
+| `maxTotalExposurePct` | 80% | Max combined value of all daily holdings (intraday trades use up to another 20%) |
+| `maxOpenPositions` | 15 | Counts orders still in flight. Daily holdings use up to 80% (`maxTotalExposurePct`); intraday trades another 20% |
 | `maxDailyLossPct` | 2% | If equity falls this much in a day, no new entries until tomorrow |
 | `maxOrderValue` | ₹2,00,000 | Hard cap per order |
 | `maxPriceDeviationPct` | 3% | Skip an entry if the live price is this far from the latest candle close |

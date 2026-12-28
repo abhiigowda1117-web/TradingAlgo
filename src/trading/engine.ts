@@ -915,6 +915,8 @@ export class Engine {
     const { risk } = this.d.cfg;
     const active = readActiveStrategy(this.d.paths.activeStrategy, strategyName(this.d.cfg.strategy)).name;
     const strategy = { ...this.d.cfg.strategy, name: active };
+    // Strategies that may buy: the active one first, then (unless switched off) every other daily strategy.
+    const buyers: StrategyName[] = this.d.cfg.strategy.combine === false ? [active] : [active, ...STRATEGIES.map((s) => s.id).filter((id) => id !== active)];
 
     for (const p of Object.values(this.state.positions)) {
       if (p.exitReason) continue;
@@ -983,10 +985,19 @@ export class Engine {
       if (this.intentsFor(entry.symbol, (i) => i.kind === 'entry' && (i.day === ctx.today || !FINAL_INTENT.has(i.status))).length) continue;
       try {
         const c = await this.candles(entry.symbol, ctx.today);
-        const sig = entrySignal(c, computeIndicators(c, strategy), c.length - 1, strategy);
+        let sig: ReturnType<typeof entrySignal> = { enter: false, reason: 'no strategy' };
+        let by: StrategyName = active;
+        const reasons: string[] = [];
+        for (const id of buyers) {
+          const sc = { ...this.d.cfg.strategy, name: id };
+          sig = entrySignal(c, computeIndicators(c, sc), c.length - 1, sc);
+          by = id;
+          if (sig.enter) break;
+          reasons.push(buyers.length > 1 ? `${STRATEGIES.find((x) => x.id === id)?.name.split(' (')[0]}: ${sig.reason}` : sig.reason);
+        }
         checked++;
         if (!sig.enter) {
-          noSignal.push(`${entry.symbol} (${sig.reason})`);
+          noSignal.push(`${entry.symbol} (${reasons.join('; ')})`);
           continue;
         }
 
@@ -1018,10 +1029,10 @@ export class Engine {
           highestClose: c.at(-1)!.close,
           reason: sig.reason,
           studyScore: entry.combinedScore,
-          strategy: active,
+          strategy: by,
           ...(entry.sector ? { sector: entry.sector } : {}),
         });
-        log.info(`BUY ${entry.symbol} ${size.qty} @ ~₹${price.toFixed(2)}, stop ₹${sig.stop.toFixed(2)} (${active}: ${sig.reason}; ${size.reason}; study score ${entry.combinedScore}) [${intent.id}]`);
+        log.info(`BUY ${entry.symbol} ${size.qty} @ ~₹${price.toFixed(2)}, stop ₹${sig.stop.toFixed(2)} (${STRATEGIES.find((x) => x.id === by)?.name ?? by}: ${sig.reason}; ${size.reason}; study score ${entry.combinedScore}) [${intent.id}]`);
         await this.send(intent);
         bought++;
         if (intent.status === 'working') await this.resolveSoon(intent, ctx);
@@ -1036,7 +1047,7 @@ export class Engine {
         if (isAuthError(e)) throw e;
       }
     }
-    const label = STRATEGIES.find((x) => x.id === active)?.name ?? active;
+    const label = buyers.map((id) => STRATEGIES.find((x) => x.id === id)?.name.split(' (')[0] ?? id).join(' + ');
     this.d.alert?.(`📊 Daily check (${label}): ${checked} of ${wl.entries.length} watchlist stocks checked, ${bought} bought.`);
     log.info(
       `Daily check done (${label}): ${checked} of ${wl.entries.length} watchlist stocks checked, ${bought} bought${full ? `; stopped at the limit of ${risk.maxOpenPositions} open positions` : ''}.` +

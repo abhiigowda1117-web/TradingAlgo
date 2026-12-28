@@ -103,7 +103,7 @@ describe('daily check summary in the engine log', () => {
     const end = at(EVAL).getTime();
     f.market.candles.SYN = series(Array.from({ length: 300 }, (_, i) => 500 - i)).map((x, i) => ({ ...x, time: new Date(end - (299 - i) * 86_400_000 - 6 * 3_600_000) }));
     await f.engine().tick();
-    expect(readFileSync(logFile, 'utf8')).toMatch(/Daily check done \(EMA 5\/48 \+ RSI \+ MACD\): 1 of 1 watchlist stocks checked, 0 bought\. No buy signal today: SYN \(EMA 5 not above EMA 48\)/);
+    expect(readFileSync(logFile, 'utf8')).toMatch(/Daily check done \(EMA 5\/48 \+ RSI \+ MACD \+ Momentum leaders\): 1 of 1 watchlist stocks checked, 0 bought\. No buy signal today: SYN \(EMA 5\/48 \+ RSI \+ MACD: EMA 5 not above EMA 48; Momentum leaders: [^)]+\)/);
   });
 });
 
