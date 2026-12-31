@@ -208,7 +208,7 @@ function marginChecks(annual: PnlRow[], lender: boolean): Check[] {
   }
   const p = last.patMargin;
   out.push({
-    label: 'PAT margin (net profit margin)',
+    label: 'PAT margin',
     value: pc(p),
     tone: !ok(p) ? 'unknown' : p >= (lender ? 0.15 : 0.1) ? 'good' : p > 0 ? 'ok' : 'bad',
     explain: `Of every ₹100 of ${lender ? 'income' : 'sales'}, about ₹${ok(p) ? (p * 100).toFixed(0) : '?'} is final profit for shareholders after all costs, interest and tax.${ok(p) && ok(prev?.patMargin) ? ` Last year: ${pc(prev!.patMargin)} (${p >= prev!.patMargin! ? 'improving' : 'falling'}).` : ''}`,
@@ -227,7 +227,7 @@ function lenderChecks(r: ResearchReport): Check[] {
   const roe = r.fundamentals.metrics.find((m) => m.key === 'roe')?.value ?? null;
   return [
     {
-      label: 'Margin (NII ÷ average total assets)',
+      label: 'Margin = NII ÷ average total assets',
       value: pc(nim, 2),
       tone: !ok(nim) ? 'unknown' : nim >= 0.05 ? 'good' : nim >= 0.03 ? 'ok' : 'bad',
       explain: `Net interest income (interest earned − interest paid${ok(nii) ? ` = ${cr(nii)}` : ''}) as a share of average total assets. Close to the NIM the bank reports (which uses earning assets). Small finance banks often run 6–9%; big banks 3–4%.`,
@@ -245,7 +245,7 @@ function lenderChecks(r: ResearchReport): Check[] {
       explain: 'Net profit ÷ shareholders’ money. 15%+ is good for a lender.',
     },
     {
-      label: 'GNPA / NNPA (bad loans)',
+      label: 'GNPA / NNPA',
       value: 'Not Available',
       tone: 'unknown',
       explain: 'Not in the free data feed. Take it from the latest quarterly results or investor presentation (NSE announcements). Lower is better; rising NPA is a warning sign.',
@@ -447,14 +447,14 @@ export function buildSop(r: ResearchReport, inp: ProjectionInputs = { method: 'g
   const medPe = peers.medians?.pe ?? null;
 
   const valuation: Check[] = [
-    { label: 'P/E (price ÷ earnings per share)', value: x(pe), tone: !ok(pe) ? 'unknown' : ok(medPe) ? (pe <= medPe ? 'good' : pe <= medPe * 1.3 ? 'ok' : 'bad') : 'unknown', explain: `How many years of today’s profit you pay for.${ok(medPe) ? ` Peer median: ${x(medPe)}.` : ''} Higher P/E needs faster growth to be worth it.` },
-    { label: 'P/B (price ÷ book value)', value: x(metric('pb')), tone: 'unknown', explain: 'Mainly used for banks and lenders.' },
+    { label: 'P/E = price ÷ EPS', value: x(pe), tone: !ok(pe) ? 'unknown' : ok(medPe) ? (pe <= medPe ? 'good' : pe <= medPe * 1.3 ? 'ok' : 'bad') : 'unknown', explain: `How many years of today’s profit you pay for.${ok(medPe) ? ` Peer median: ${x(medPe)}.` : ''} Higher P/E needs faster growth to be worth it.` },
+    { label: 'P/B = price ÷ book value per share', value: x(metric('pb')), tone: 'unknown', explain: 'Mainly used for banks and lenders.' },
   ];
   const peg = ok(pe) && proj.ok && proj.years.length ? (() => {
     const gr = growth(proj.years[0]!.pat, r.fundamentals.annual.at(-1)?.netIncome);
     return ok(gr) && gr > 0 ? pe / (gr * 100) : null;
   })() : null;
-  if (ok(peg)) valuation.push({ label: 'PEG (P/E ÷ profit growth %)', value: peg.toFixed(2), tone: peg <= 1 ? 'good' : peg <= 2 ? 'ok' : 'bad', explain: 'Below 1 often means growth is not fully priced in; above 2 means expensive for its growth.' });
+  if (ok(peg)) valuation.push({ label: 'PEG = P/E ÷ profit growth %', value: peg.toFixed(2), tone: peg <= 1 ? 'good' : peg <= 2 ? 'ok' : 'bad', explain: 'Below 1 often means growth is not fully priced in; above 2 means expensive for its growth.' });
 
   const health = [...bal.checks, ...(lenderHealth ?? [])].filter((c) => c.tone !== 'unknown');
   const badHealth = health.filter((c) => c.tone === 'bad').length;
@@ -513,7 +513,7 @@ export function buildSop(r: ResearchReport, inp: ProjectionInputs = { method: 'g
       ['52-week high / low', r.technicals ? `${rs(r.technicals.high52)} / ${rs(r.technicals.low52)}` : 'Not Available'],
       ['Market cap', cr(marketCap)],
       ['Shares outstanding', ok(proj.model?.shares) ? `${(proj.model!.shares! / 1e7).toFixed(2)} crore` : 'Not Available'],
-      ['P/E (trailing)', x(pe)],
+      ['P/E, last 12 months', x(pe)],
       ['P/B', x(metric('pb'))],
       ['EV / EBITDA', x(metric('evEbitda'))],
       ['Dividend yield', pc(metric('dividendYield'))],
@@ -550,7 +550,7 @@ export function buildSop(r: ResearchReport, inp: ProjectionInputs = { method: 'g
           rows: [
             ['Last close', `${rs(r.technicals.lastClose)} (${r.technicals.lastDate ?? 'date unknown'})`],
             ['EMA 20 / 50 / 200', [r.technicals.ema20, r.technicals.ema50, r.technicals.ema200].map(rs).join(' / ')],
-            ['RSI (14)', ok(r.technicals.rsi14) ? `${r.technicals.rsi14.toFixed(1)} (${r.technicals.rsi14 >= 70 ? 'overbought zone' : r.technicals.rsi14 <= 30 ? 'oversold zone' : 'neutral'})` : 'Not Available'],
+            ['RSI, 14-day', ok(r.technicals.rsi14) ? `${r.technicals.rsi14.toFixed(1)} (${r.technicals.rsi14 >= 70 ? 'overbought zone' : r.technicals.rsi14 <= 30 ? 'oversold zone' : 'neutral'})` : 'Not Available'],
             ['MACD', r.technicals.macd.state],
             ['52-week high / low', `${rs(r.technicals.high52)} / ${rs(r.technicals.low52)}`],
             ['Volume (20-day vs 50-day)', r.technicals.volume.trend],
@@ -595,6 +595,7 @@ export function buildSop(r: ResearchReport, inp: ProjectionInputs = { method: 'g
       ['Scenario (bear / base / bull)', 'The same projection with weaker or stronger growth and valuation, to see the range of outcomes.'],
       ['Sensitivity table', 'Share price for different growth and P/E assumptions, to see which assumption matters most.'],
       ['EMA', 'Exponential moving average of the share price; EMA 200 shows the long-term trend.'],
+      ['FY25 / FY26E', 'Financial year April 2024 – March 2025; the “E” means estimated (a projection, not reported).'],
       ['RSI', 'Relative strength index (0–100); above 70 is often called overbought, below 30 oversold.'],
     ],
     sources: r.sources,

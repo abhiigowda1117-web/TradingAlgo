@@ -119,10 +119,10 @@ describe('step-by-step report (SOP)', () => {
     expect(s.business.guide.extra!.join(' ')).toMatch(/microfinance/);
     const h = Object.fromEntries(s.lenderHealth!.map((x) => [x.label, x]));
     // FY25: NII 2,500 cr; average assets (40,000 + 35,000) / 2 = 37,500 cr → 6.67%; ROA 600 / 37,500 = 1.60%
-    expect(h['Margin (NII ÷ average total assets)']!.value).toBe('6.67%');
+    expect(h['Margin = NII ÷ average total assets']!.value).toBe('6.67%');
     expect(h['ROA (return on assets)']!.value).toBe('1.60%');
     expect(h['ROA (return on assets)']!.tone).toBe('good');
-    expect(h['GNPA / NNPA (bad loans)']!.value).toBe('Not Available');
+    expect(h['GNPA / NNPA']!.value).toBe('Not Available');
     expect(s.pnl.annual.every((r) => r.ebitda === null)).toBe(true);
     expect(s.projection.note).toMatch(/price-to-book/);
   });
@@ -217,7 +217,7 @@ describe('PDF report in the step-by-step format', () => {
       'Investment summary The main findings',
       'Verdict at a glance',
       'Business model What do they sell',
-      'P&L: growth and margins Is the business growing',
+      'P&L (profit and loss): growth and margins Is the business growing',
       'Return ratios and cash flow How well',
       'Balance sheet health Debt, cash',
       'Concalls: what management plans Read 3–4 quarters',
@@ -254,7 +254,7 @@ describe('PDF report in the step-by-step format', () => {
     const text = pdfText(await researchPdf(await bankReport(), 'abhi'));
     if (text === null) return;
     const flat = text.replace(/\s+/g, ' ');
-    expect(flat).toContain('Bank health: margin, ROA and NPA');
+    expect(flat).toContain('Bank health: margin, ROA (return on assets) and NPA');
     expect(flat).toContain('GNPA / NNPA');
     expect(flat).toContain('Small finance banks');
     expect(flat).not.toContain('EBITDA margin Not');

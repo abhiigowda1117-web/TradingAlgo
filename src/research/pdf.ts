@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
+import { abbrNotes, expandAbbr } from './abbr';
 import type { ResearchReport } from './research';
 import { buildSop, cr, pc, rs, type Check, type PnlRow, type ProjectionInputs, type SopReport, type Tone } from './sop';
 
@@ -79,11 +80,16 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
     if (doc.y + h > bottom()) doc.addPage();
   };
   let section = 0;
+  /** Short forms already explained in the current section; reset at each new section. */
+  let seen = new Set<string>();
+  let explainOn = true;
+  /** Add the meaning in brackets after the first use of each short form in this section. */
+  const X = (t: string) => (explainOn && t ? expandAbbr(t, seen) : t);
   /** Contents entries: section number (null = unnumbered), title, page number. */
   const toc: { n: number | null; title: string; page: number }[] = [];
 
   const text = (t: string, o: { size?: number; bold?: boolean; color?: string; gap?: number } = {}) => {
-    doc.font(o.bold ? 'B' : 'R').fontSize(o.size ?? 9.5).fillColor(o.color ?? BODY).text(t, M, doc.y, { width: W, lineGap: 2.5 });
+    doc.font(o.bold ? 'B' : 'R').fontSize(o.size ?? 9.5).fillColor(o.color ?? BODY).text(X(t), M, doc.y, { width: W, lineGap: 2.5 });
     doc.moveDown(o.gap ?? 0.4);
   };
   const rule = (color = LINE, width = 0.6) => {
@@ -93,10 +99,11 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
   const heading = (title: string, intro?: string, numbered = true, label = 'SUMMARY') => {
     if (numbered) section += 1;
     doc.addPage();
+    seen = new Set();
     toc.push({ n: numbered ? section : null, title, page: doc.bufferedPageRange().count });
     doc.font('B').fontSize(9).fillColor(MUTED).text(numbered ? `SECTION ${section}` : label, M, doc.y, { characterSpacing: 1.2 });
-    doc.font('B').fontSize(17).fillColor(NAVY).text(title, M, doc.y + 2, { width: W });
-    if (intro) doc.font('R').fontSize(9.5).fillColor(MUTED).text(intro, M, doc.y + 3, { width: W, lineGap: 2 });
+    doc.font('B').fontSize(17).fillColor(NAVY).text(X(title), M, doc.y + 2, { width: W });
+    if (intro) doc.font('R').fontSize(9.5).fillColor(MUTED).text(X(intro), M, doc.y + 3, { width: W, lineGap: 2 });
     doc.moveDown(0.6);
     rule(NAVY, 1);
     doc.moveDown(0.9);
@@ -104,12 +111,13 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
   const sub = (t: string) => {
     ensure(90); // keep the heading with what follows it
     doc.moveDown(0.4);
-    doc.font('B').fontSize(10.5).fillColor(INK).text(t, M, doc.y, { width: W });
+    doc.font('B').fontSize(10.5).fillColor(INK).text(X(t), M, doc.y, { width: W });
     doc.moveDown(0.4);
   };
   /** Plain note box: light grey, thin border. */
-  const note = (title: string, body: string | string[]) => {
-    const lines = Array.isArray(body) ? body : [body];
+  const note = (title0: string, body: string | string[]) => {
+    const title = X(title0);
+    const lines = (Array.isArray(body) ? body : [body]).map(X);
     const bullet = lines.length > 1;
     doc.font('R').fontSize(9.2);
     const inner = W - 24 - (bullet ? 10 : 0);
@@ -141,7 +149,8 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
     ['Measure', 'Value', 'Status', 'What it means'].forEach((h, i) => doc.text(h, M + cx[i]!, hy, { lineBreak: false }));
     doc.y = hy + 13;
     rule();
-    for (const c of cs) {
+    for (const c0 of cs) {
+      const c = { ...c0, label: X(c0.label), value: X(c0.value), explain: X(c0.explain) };
       doc.font('B').fontSize(9);
       const h1 = Math.max(doc.heightOfString(c.label, { width: 124 }), doc.heightOfString(c.value, { width: 92 }));
       doc.font('R').fontSize(8.6);
@@ -163,6 +172,15 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
     const size = o.size ?? 8.5;
     const total = cols.reduce((a, c) => a + c.w, 0);
     const widths = cols.map((c) => (c.w / total) * W);
+    // Short forms in narrow column headers are explained in a line under the table; wide headers get brackets.
+    const headNotes: string[] = [];
+    cols = cols.map((c, i) => {
+      if (!explainOn) return c;
+      if (widths[i]! >= 150) return { ...c, label: X(c.label) };
+      headNotes.push(...abbrNotes(c.label, seen));
+      return c;
+    });
+    rows = rows.map((r) => r.map((c) => X(c)));
     const pad = 4.5;
     const rh = (cells: string[], header: boolean) =>
       Math.max(
@@ -202,11 +220,22 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
       doc.moveTo(M, y + h).lineTo(M + W, y + h).lineWidth(0.5).strokeColor(LINE).stroke();
       doc.y = y + h;
     });
+    if (headNotes.length) {
+      doc.moveDown(0.3);
+      doc.font('R').fontSize(7.8).fillColor(MUTED).text(`Short forms: ${headNotes.join('  ·  ')}`, M, doc.y, { width: W, lineGap: 1.5 });
+    }
     doc.moveDown(0.8);
   };
 
   // ------------------------------------------------------------- charts (the only colourful parts)
-  const legend = (items: { name: string; color: string; line?: boolean }[], y: number) => {
+  const legend = (items0: { name: string; color: string; line?: boolean }[], y: number) => {
+    const before = new Set(seen);
+    let items = items0.map((it) => ({ ...it, name: X(it.name) }));
+    doc.font('R').fontSize(8);
+    if (items.reduce((a, it) => a + doc.widthOfString(it.name) + 32, 0) > W) {
+      seen = before; // too wide with meanings: keep short names
+      items = items0;
+    }
     let lx = M;
     for (const it of items) {
       if (it.line) doc.moveTo(lx, y + 4.5).lineTo(lx + 12, y + 4.5).lineWidth(2).strokeColor(it.color).stroke();
@@ -216,7 +245,7 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
     }
   };
   const chartTitle = (t: string, unitNote?: string) => {
-    doc.font('B').fontSize(9.5).fillColor(INK).text(t, M, doc.y, { continued: Boolean(unitNote) });
+    doc.font('B').fontSize(9.5).fillColor(INK).text(X(t), M, doc.y, { continued: Boolean(unitNote) });
     if (unitNote) doc.font('R').fontSize(8).fillColor(MUTED).text(`   ${unitNote}`);
     doc.moveDown(0.3);
   };
@@ -376,8 +405,8 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
       doc.font('R').fontSize(8.8);
       return items.reduce((sum, t) => sum + doc.heightOfString(t, { width: cw - 22, lineGap: 1.5 }) + 4, 0);
     };
-    const ia = a.items.length ? a.items : ['None found by the automated checks.'];
-    const ib = b.items.length ? b.items : ['None found by the automated checks.'];
+    const ia = a.items.length ? a.items.map(X) : ['None found by the automated checks.'];
+    const ib = b.items.length ? b.items.map(X) : ['None found by the automated checks.'];
     const h = Math.max(measure(ia), measure(ib)) + 30;
     ensure(h + 8);
     const y = doc.y;
@@ -430,15 +459,19 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
   // Key figures: plain grid
   {
     const cw = W / 3;
-    const ch = 44;
-    const y0 = doc.y;
-    s.snapshot.forEach((c, i) => {
-      const x = M + (i % 3) * cw;
-      const y = y0 + Math.floor(i / 3) * ch;
-      doc.font('R').fontSize(8.5).fillColor(MUTED).text(c.label.toUpperCase(), x, y + 6, { width: cw - 12, characterSpacing: 0.5 });
-      doc.font('B').fontSize(15).fillColor(INK).text(c.value, x, y + 19, { width: cw - 12 });
-    });
-    doc.y = y0 + 2 * ch + 4;
+    const labels = s.snapshot.map((c) => X(c.label));
+    let y = doc.y;
+    for (let r = 0; r < labels.length; r += 3) {
+      doc.font('R').fontSize(8.5);
+      const lh = Math.max(...labels.slice(r, r + 3).map((l) => doc.heightOfString(l, { width: cw - 12 })));
+      s.snapshot.slice(r, r + 3).forEach((c, j) => {
+        const x = M + j * cw;
+        doc.font('R').fontSize(8.5).fillColor(MUTED).text(labels[r + j]!, x, y + 6, { width: cw - 12 });
+        doc.font('B').fontSize(15).fillColor(INK).text(c.value, x, y + 8 + lh, { width: cw - 12 });
+      });
+      y += lh + 30;
+    }
+    doc.y = y + 4;
     rule();
     doc.moveDown(1);
   }
@@ -861,6 +894,7 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
   note('Also check yourself', ['Promoter pledging and changes in promoter holding (NSE shareholding pattern)', 'Auditor remarks and related-party transactions (annual report)', 'Regulatory actions and pending cases', s.lender ? 'Rising bad loans (GNPA / NNPA) and how much of the book is unsecured' : 'Dependence on one customer, product or raw material']);
 
   // ======================= 8. Glossary + sources =======================
+  explainOn = false; // the glossary and sources explain the words themselves
   heading('Words used in this report');
   table(
     [

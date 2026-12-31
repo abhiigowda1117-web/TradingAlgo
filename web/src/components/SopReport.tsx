@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { abbrNotes, expandAbbr as ex } from '../lib/abbr';
 import { api } from '../lib/api';
 import { EMPTY_INPUTS, sopQuery, type Check, type PnlRow, type SopInputs, type SopReport as Sop, type Tone } from '../lib/sopTypes';
 
@@ -35,8 +36,8 @@ function Step({ i, children }: { i: number; children: ReactNode }) {
     <section id={s.id} className="scroll-mt-16 rounded-2xl border border-white/10 bg-ink-850 p-4">
       <header className="mb-4 border-b border-white/10 pb-3">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Step {s.n}</p>
-        <h3 className="text-lg font-semibold text-slate-100">{s.title}</h3>
-        <p className="text-xs text-slate-400">{s.hint}</p>
+        <h3 className="text-lg font-semibold text-slate-100">{ex(s.title)}</h3>
+        <p className="text-xs text-slate-400">{ex(s.hint)}</p>
       </header>
       {children}
     </section>
@@ -50,17 +51,30 @@ function Checks({ items }: { items: Check[] }) {
         <li key={c.label} className="border-b border-white/5 pb-2 last:border-0">
           <div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-sm font-medium">{c.label}</span>
+              <span className="text-sm font-medium">{ex(c.label)}</span>
               <span className="text-sm font-semibold text-slate-100">{c.value}</span>
               <Status t={c.tone} />
             </div>
-            {c.explain && <p className="mt-1 text-xs leading-relaxed text-slate-400">{c.explain}</p>}
+            {c.explain && <p className="mt-1 text-xs leading-relaxed text-slate-400">{ex(c.explain, new Set([...abbrIn(c.label)]))}</p>}
           </div>
         </li>
       ))}
     </ul>
   );
 }
+
+/** Short forms found in a text (so the explanation line does not repeat what the label already explains). */
+const abbrIn = (t: string) => {
+  const s = new Set<string>();
+  abbrNotes(t, s);
+  return s;
+};
+/** "Short forms: PAT = profit after tax · ..." line under a table. */
+const ShortForms = ({ headers }: { headers: string[] }) => {
+  const seen = new Set<string>();
+  const notes = headers.flatMap((h) => abbrNotes(h, seen));
+  return notes.length ? <p className="mt-1 text-[11px] text-slate-500">Short forms: {notes.join(' · ')}</p> : null;
+};
 
 const Growth = ({ v }: { v: number | null | undefined }) => (ok(v) ? <span>{v >= 0 ? '+' : '−'}{pc(Math.abs(v))}</span> : <span className="text-slate-500">–</span>);
 
@@ -97,6 +111,7 @@ function PnlTable({ rows, quarter, lender }: { rows: PnlRow[]; quarter: boolean;
           ))}
         </tbody>
       </table>
+      <ShortForms headers={[quarter ? 'QoQ YoY' : 'YoY', lender ? '' : 'EBITDA', 'PAT']} />
     </div>
   );
 }
@@ -230,7 +245,7 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
         </dl>
         {g.extra?.map((x) => <p key={x} className="mt-2 rounded-lg border border-white/10 p-3 text-sm text-slate-300">{x}</p>)}
         <h4 className="mt-4 text-sm font-semibold text-slate-200">Numbers that matter most for this business</h4>
-        <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-slate-300">{g.watch.map((w) => <li key={w}>{w}</li>)}</ul>
+        <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-slate-300">{g.watch.map((w) => <li key={w}>{ex(w)}</li>)}</ul>
       </Step>
 
       <Step i={1}>
@@ -246,7 +261,7 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
         <Checks items={sop.pnl.margins} />
         {sop.lenderHealth && (
           <>
-            <h4 className="mb-2 mt-4 text-sm font-semibold text-slate-200">Bank health: margin, ROA and NPA</h4>
+            <h4 className="mb-2 mt-4 text-sm font-semibold text-slate-200">{ex('Bank health: margin, ROA and NPA')}</h4>
             <Checks items={sop.lenderHealth} />
           </>
         )}
@@ -334,14 +349,14 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
             </>
           )}
           {!sop.lender && (
-            <Field label="EBITDA margin (%)" hint="Empty: same as last year">
+            <Field label={ex('EBITDA margin (%)')} hint="Empty: same as last year">
               <input className="input mt-1 w-full" inputMode="decimal" value={inputs.ebitdaMargin} onChange={set('ebitdaMargin')} placeholder={p.assumptions.find((a) => a.label === 'EBITDA margin')?.value ?? ''} />
             </Field>
           )}
-          <Field label="PAT margin (%)" hint="Empty: same as last year">
+          <Field label={ex('PAT margin (%)')} hint="Empty: same as last year">
             <input className="input mt-1 w-full" inputMode="decimal" value={inputs.patMargin} onChange={set('patMargin')} placeholder={p.assumptions.find((a) => a.label === 'PAT margin')?.value ?? ''} />
           </Field>
-          <Field label="P/E to value it at" hint="Empty: today’s P/E">
+          <Field label={ex('P/E to value it at')} hint="Empty: today’s P/E">
             <input className="input mt-1 w-full" inputMode="decimal" value={inputs.pe} onChange={set('pe')} placeholder={p.assumptions.find((a) => a.label === 'P/E used for value')?.value ?? ''} />
           </Field>
         </div>
@@ -358,7 +373,7 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
                   <tbody>
                     {p.steps.map((st) => (
                       <tr key={st.label} className="border-b border-white/5">
-                        <td className="py-1.5 pr-3 font-medium">{st.label}</td>
+                        <td className="py-1.5 pr-3 font-medium">{ex(st.label)}</td>
                         <td className="py-1.5 pr-3 text-slate-400">{st.working}</td>
                         <td className="num py-1.5 text-right font-semibold">{st.value}</td>
                       </tr>
@@ -406,6 +421,7 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
                   </tbody>
                 </table>
               </div>
+              <ShortForms headers={[sop.lender ? '' : 'EBITDA', 'PAT EPS']} />
               {ok(p.upside) && (
                 <div className="mt-4 rounded-xl border border-white/10 p-4">
                   <p className="text-sm text-slate-300">If the guidance comes true, the share price by {p.years.at(-1)!.label} works out to</p>
