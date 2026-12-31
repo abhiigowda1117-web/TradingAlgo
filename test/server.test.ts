@@ -15,6 +15,7 @@ import type { ResearchReport } from '../src/research/research';
 import { apiRoutes } from '../src/server/routes';
 import { LARGE_CAPS, marketMovers } from '../src/research/market';
 import { tradingCfg } from './helpers';
+import { diagReport } from './sopFixtures';
 
 const PASSWORD = 'correct horse battery';
 const ORIGIN = 'http://localhost:5173';
@@ -394,6 +395,22 @@ describe('company research API', () => {
     const recent = await (await get('/api/research/recent')).json();
     expect(recent).toHaveLength(1);
     expect(recent[0]).toMatchObject({ symbol: 'TCS', name: 'TCS Ltd' });
+  });
+
+  it('step-by-step report: JSON with the projection, PDF download, bad inputs refused', async () => {
+    const report = await diagReport();
+    const { get, base } = await researchApp(async () => report);
+    expect((await fetch(`${base}/api/research/pdf?q=DIAGCO`)).status).toBe(401);
+    const sop = await (await get('/api/research/sop?q=DIAGCO&growth=20')).json();
+    expect(sop.projection.years[0].label).toBe('FY26E');
+    expect(sop.projection.steps[0].value).toBe('₹270 cr');
+    expect((await get('/api/research/sop?q=DIAGCO&growth=abc')).status).toBe(400);
+    expect((await get('/api/research/pdf?q=DIAGCO&pe=0')).status).toBe(400);
+    const pdf = await get('/api/research/pdf?q=DIAGCO&method=capacity&unitsNow=50&unitsLater=75&unitYears=2&unitName=centres');
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers.get('content-type')).toBe('application/pdf');
+    expect(pdf.headers.get('content-disposition')).toBe('attachment; filename="AT-DIAGCO-20261102.pdf"');
+    expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-');
   });
 
   it('maps unknown companies to 404 and source outages to 502', async () => {

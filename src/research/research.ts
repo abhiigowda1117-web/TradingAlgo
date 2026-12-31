@@ -7,7 +7,7 @@ import { officialLinks } from './nse';
 import { loadPeerConfig, median, peerRow, resolvePeers, type PeerConfig, type PeerRow } from './peers';
 import type { ResearchSources } from './sources';
 import { analyzeTechnicals, type TechnicalSection } from './technicals';
-import type { Announcement, CompanyProfile, SourceRef, StatementPeriod } from './types';
+import type { Announcement, CompanyProfile, ConcallDoc, SourceRef, StatementPeriod } from './types';
 
 export const DISCLAIMER =
   'Automated research for information only, not investment advice. Figures come from third-party data providers and may be delayed, revised or incomplete; verify against the company’s official filings on NSE/BSE before acting. Interpretations are rule-based and make no price predictions.';
@@ -36,6 +36,8 @@ export interface ResearchReport {
   announcements: { status: 'ok' | 'unavailable'; items: (Announcement & { category: string })[]; error?: string; links: { label: string; url: string }[] };
   peers: { basis: string; rows: PeerRow[]; medians: Omit<PeerRow, 'symbol' | 'name' | 'error'> | null; note: string };
   assessment: Assessment;
+  /** Concall filings and transcript quotes (absent in reports saved before it existed). */
+  concalls?: { status: 'ok' | 'unavailable'; items: ConcallDoc[]; error?: string };
   /** Warren Buffett's tests applied to the company's figures (absent in reports saved before it existed). */
   buffett?: BuffettAnalysis;
   sources: SourceRef[];
@@ -118,6 +120,18 @@ export async function researchCompany(rawSymbol: string, src: ResearchSources, o
     warnings.push(`NSE announcements could not be fetched automatically (${(e as Error).message}); use the official links.`);
   }
 
+  let concalls: ResearchReport['concalls'];
+  if (src.concalls) {
+    try {
+      const items = await src.concalls(symbol);
+      concalls = { status: 'ok', items };
+      if (items.length) sources.push({ name: 'NSE concall filings and transcripts (website data, unofficial endpoint)', url: links[1]!.url, retrievedAt: at, asOf: items[0]?.date, note: `${items.length} filings; quotes copied word for word from up to 4 transcripts` });
+    } catch (e) {
+      concalls = { status: 'unavailable', items: [], error: (e as Error).message };
+      warnings.push(`Concall filings could not be fetched automatically (${(e as Error).message}); open the NSE announcements page and search "transcript".`);
+    }
+  }
+
   const { peers: peerSymbols, basis } = resolvePeers(symbol, o.peerConfig ?? loadPeerConfig(), o.peers);
   const rows: PeerRow[] = [peerRow(profile)];
   for (const p of peerSymbols) {
@@ -171,6 +185,7 @@ export async function researchCompany(rawSymbol: string, src: ResearchSources, o
     technicals,
     news,
     announcements,
+    concalls,
     peers,
     assessment: assess(fundamentals, technicals ?? emptyTechnicals(), news?.items ?? null, rows.slice(1).filter((r) => !r.error), profile.sector),
     buffett: buffettAnalysis({ fundamentals, sector: profile.sector, industry: profile.industry, officers: profile.officers, price: profile.price, peerMedians: medians }),

@@ -1,7 +1,8 @@
 import { GoogleNews } from '../data/googleNews';
 import { createYahooFinance, toYahoo, withRateLimitRetry } from '../data/yahoo';
+import { fetchConcalls } from './concalls';
 import { fetchNseAnnouncements } from './nse';
-import type { Announcement, Candle, CompanyProfile, NewsArticle, StatementPeriod } from './types';
+import type { Announcement, Candle, CompanyProfile, ConcallDoc, NewsArticle, StatementPeriod } from './types';
 
 /** Everything the research module reads from the outside world. Injectable for tests. */
 export interface ResearchSources {
@@ -10,6 +11,8 @@ export interface ResearchSources {
   candles(symbol: string, from: Date): Promise<Candle[]>;
   news(query: string, since: Date, max: number): Promise<NewsArticle[]>;
   announcements(symbol: string): Promise<Announcement[]>;
+  /** Concall filings of about the last year, with quotes from the transcripts. Optional. */
+  concalls?(symbol: string): Promise<ConcallDoc[]>;
 }
 
 const num = (x: unknown): number | undefined => {
@@ -82,6 +85,17 @@ export function mapStatement(row: Record<string, unknown>): StatementPeriod {
     equity: nul(row.stockholdersEquity) ?? nul(row.commonStockEquity),
     totalAssets: nul(row.totalAssets),
     currentLiabilities: nul(row.currentLiabilities),
+    ebitda: nul(row.EBITDA) ?? nul(row.normalizedEBITDA),
+    depreciation: nul(row.depreciationAndAmortization) ?? nul(row.reconciledDepreciation) ?? nul(row.depreciationAmortizationDepletion),
+    receivables: nul(row.accountsReceivable) ?? nul(row.receivables),
+    inventory: nul(row.inventory),
+    cash: nul(row.cashAndCashEquivalents) ?? nul(row.cashCashEquivalentsAndShortTermInvestments),
+    currentAssets: nul(row.currentAssets),
+    netPPE: nul(row.netPPE),
+    interestIncome: nul(row.interestIncome),
+    interestExpense: nul(row.interestExpense),
+    netInterestIncome: nul(row.netInterestIncome),
+    shares: nul(row.ordinarySharesNumber) ?? nul(row.dilutedAverageShares) ?? nul(row.basicAverageShares),
   };
 }
 
@@ -121,5 +135,9 @@ export class LiveResearchSources implements ResearchSources {
 
   announcements(symbol: string) {
     return fetchNseAnnouncements(symbol);
+  }
+
+  concalls(symbol: string) {
+    return fetchConcalls(symbol);
   }
 }

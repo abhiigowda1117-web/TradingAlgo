@@ -157,22 +157,15 @@ Every page shows the same four numbers:
 - **Total P&L**: every day since the account started with `PAPER_CAPITAL`.
 - **Invested**.
 
-### Company Research: Download PDF report
-On **Company Research**, after searching a company, press **📄 Download PDF report**. Every report has the same 12 numbered sections in the same order, so reports can be filed and compared:
-1. Report details (report number `AT-SYMBOL-YYYYMMDD`, date, prepared by, sources)
-2. Executive summary
-3. Company overview
-4. Fundamentals
-5. Financial statements
-6. Technical analysis
-7. Warren Buffett's checklist
-8. News and announcements
-9. Competitor comparison
-10. Risks and red flags
-11. Conclusion
-12. Sources and disclaimer
+### Company Research: step-by-step report and Export PDF
+After searching a company on **Company Research**, the page shows a step-by-step report, the same 5 steps for every company:
+1. **Business model**: what they sell, how it is made and sold, who the end customers are, asset-heavy or light, how it makes money (a plain-language guide for the industry, e.g. how a small finance bank's loan mix works).
+2. **P&L: growth and margins**: year-on-year and quarter-on-quarter growth, EBITDA and PAT margins, and a growth verdict (no growth, no investment). Banks: margin (NII ÷ assets), ROA, ROE; NPA is marked Not Available because the free feed does not have it.
+3. **Balance sheet health**: debt to equity, net cash, receivable days, current ratio, cash vs profit (banks: leverage).
+4. **Concalls**: the last year's concall filings from NSE with links. For the latest 4 transcripts, sentences about plans and guidance are quoted word for word. You can add your own notes.
+5. **Projection from guidance**: enter the growth % (or units: e.g. 50 → 75 centres in 2 years), margins and P/E. Every step is shown: revenue → EBITDA → PAT → EPS → market cap → share price.
 
-Every page has a header with the report number, and a footer with "Page X of Y". Missing figures are printed as "Not Available"; nothing is made up.
+Press **Export PDF** (bottom-right corner) to download it as a colourful PDF in the same format, with your guidance and notes. The report number is `AT-SYMBOL-YYYYMMDD`. Projections are estimates, not predictions.
 
 ### Spare cash in the NIFTY 50 index fund (fully invested)
 After the daily buys at 15:10, money no strategy is using goes into **NIFTYBEES**, the NIFTY 50 index fund. 2% always stays as cash for charges (`parking` in `config/trading.json`).

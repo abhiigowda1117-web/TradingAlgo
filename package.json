@@ -33,6 +33,7 @@
     "fast-xml-parser": "5.11.2",
     "pdfkit": "^0.15.2",
     "pg": "8.13.1",
+    "unpdf": "^3.1.1",
     "yahoo-finance2": "4.0.4"
   },
   "devDependencies": {

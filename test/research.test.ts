@@ -374,36 +374,3 @@ describe('dashboard server', () => {
   });
 });
 
-describe('PDF report (fixed layout)', () => {
-  it('has every numbered section in order, the report number, page numbers and the ₹ sign', async () => {
-    const { researchPdf, reportId } = await import('../src/research/pdf');
-    const { execFileSync } = await import('node:child_process');
-    const { mkdtempSync, writeFileSync } = await import('node:fs');
-    const { tmpdir } = await import('node:os');
-    const { join } = await import('node:path');
-    const r = await researchCompany('EXAMPLE', fakeSources(), { now: NOW, peerConfig: peerCfg });
-    const pdf = await researchPdf(r, 'abhi');
-    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
-    expect(reportId(r)).toBe(`AT-EXAMPLE-${r.generatedAt.slice(0, 10).replace(/-/g, '')}`);
-    const file = join(mkdtempSync(join(tmpdir(), 'pdf-')), 'r.pdf');
-    writeFileSync(file, pdf);
-    if (process.env.SAMPLE_PDF) writeFileSync(process.env.SAMPLE_PDF, pdf);
-    let text: string;
-    try {
-      text = execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
-    } catch {
-      return; // pdftotext not installed: the format check above still ran
-    }
-    const sections = ['1. Report details', '2. Executive summary', '3. Company overview', '4. Fundamentals', '5. Financial statements', '6. Technical analysis', "7. Warren Buffett's checklist", '8. News and announcements', '9. Competitor comparison', '10. Risks and red flags', '11. Conclusion', '12. Sources and disclaimer'];
-    let at = -1;
-    for (const s of sections) {
-      const i = text.indexOf(s);
-      expect(i, s).toBeGreaterThan(at);
-      at = i;
-    }
-    expect(text).toContain(reportId(r));
-    expect(text).toMatch(/Page 1 of \d+/);
-    expect(text).toContain('₹');
-    expect(text).toContain('abhi');
-  });
-});

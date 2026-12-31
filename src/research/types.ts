@@ -50,6 +50,29 @@ export interface StatementPeriod {
   equity: number | null;
   totalAssets: number | null;
   currentLiabilities: number | null;
+  /** Added later (absent in reports saved before). */
+  ebitda?: number | null;
+  depreciation?: number | null;
+  receivables?: number | null;
+  inventory?: number | null;
+  cash?: number | null;
+  currentAssets?: number | null;
+  netPPE?: number | null;
+  interestIncome?: number | null;
+  interestExpense?: number | null;
+  netInterestIncome?: number | null;
+  shares?: number | null;
+}
+
+/** A concall (earnings call) filing on NSE, with forward-looking sentences taken word for word from its transcript. */
+export interface ConcallDoc {
+  date: string;
+  subject: string;
+  kind: 'transcript' | 'presentation' | 'audio' | 'intimation';
+  link?: string;
+  /** Exact sentences from the transcript that talk about plans, guidance or targets. */
+  quotes: string[];
+  error?: string;
 }
 
 export interface CompanyProfile {

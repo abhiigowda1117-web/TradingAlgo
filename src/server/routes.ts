@@ -10,6 +10,7 @@ import type { TradingConfig } from '../config';
 import type { SessionRecord } from './db/repositories';
 import { FileResponse, type ApiActions, type ApiRoutes } from './app';
 import { researchPdf, reportId } from '../research/pdf';
+import { buildSop, parseProjectionInputs } from '../research/sop';
 import { listManualOrders, queueManualOrder } from '../trading/manualOrders';
 import { readActiveStrategy, writeActiveStrategy } from '../trading/activeStrategy';
 import { STRATEGIES } from '../trading/strategy';
@@ -264,6 +265,9 @@ export function toChartCandles(rows: Candle[], intraday: boolean, range: string)
 }
 
 /** Phase 1 API: read-only views of the engine, market, watchlist, trades, backtest and settings. */
+/** The step-by-step report and its PDF reuse the report on screen (up to 6 hours) so they match it. */
+const SOP_CACHE_MS = 6 * 3_600_000;
+
 export function apiRoutes(d: RouteDeps): ApiRoutes {
   const now = d.now ?? (() => new Date());
   const mode = d.env.TRADING_MODE === 'live' ? 'live' : 'paper';
@@ -465,15 +469,28 @@ export function apiRoutes(d: RouteDeps): ApiRoutes {
     '/api/backtest/latest': () => latestBacktest(d.backtestResult) ?? { none: true, hint: 'Run: npm run portfolio -- --json data/backtests/latest.json' },
     '/api/settings': () => settingsView(d.tradingConfig, d.env),
     '/api/research': (q, session) => researchReport(q, session),
+    '/api/research/sop': async (q, session) => {
+      const inputs = projectionInputs(q);
+      return buildSop((await researchReport(q, session, SOP_CACHE_MS)) as ResearchReport, inputs);
+    },
     '/api/research/pdf': async (q, session) => {
-      const report = (await researchReport(q, session)) as ResearchReport;
-      const pdf = await researchPdf(report, session.username);
+      const inputs = projectionInputs(q);
+      const report = (await researchReport(q, session, SOP_CACHE_MS)) as ResearchReport;
+      const pdf = await researchPdf(report, session.username, inputs);
       return new FileResponse(pdf, 'application/pdf', `${reportId(report)}.pdf`);
     },
     '/api/research/recent': async (_q, session) => (d.researchRepo ? d.researchRepo.recent(session.userId) : []),
   };
 
-  async function researchReport(q: URLSearchParams, session: SessionRecord): Promise<unknown> {
+  function projectionInputs(q: URLSearchParams) {
+    try {
+      return parseProjectionInputs(q);
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
+    }
+  }
+
+  async function researchReport(q: URLSearchParams, session: SessionRecord, maxAgeMs = 15 * 60_000): Promise<unknown> {
       if (!d.research) throw new HttpError(503, 'Research is not configured on this server');
       const query = (q.get('q') ?? '').trim();
       const peers = (q.get('peers') ?? '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
@@ -481,7 +498,7 @@ export function apiRoutes(d: RouteDeps): ApiRoutes {
       if (peers.length > 6 || peers.some((p) => !PEER_SYMBOL.test(p))) throw new HttpError(400, 'Peers must be up to 6 NSE symbols, comma separated');
       const key = `${query.toUpperCase()}|${peers.join(',')}`;
       const hit = researchCache.get(key);
-      if (q.get('refresh') !== '1' && hit && Date.now() - hit.at < 15 * 60_000) return { ...hit.report, cached: true };
+      if (q.get('refresh') !== '1' && hit && Date.now() - hit.at < maxAgeMs) return { ...hit.report, cached: true };
       let p = researchInflight.get(key);
       if (!p) {
         p = d.research(query, peers).finally(() => researchInflight.delete(key));
