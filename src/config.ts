@@ -123,7 +123,30 @@ export interface TradingConfig {
   protection?: Partial<ProtectionConfig>;
   /** The intraday desk (see trading/intraday.ts IntradayConfig; all optional). */
   intraday?: Partial<IntradayConfig>;
+  /** Spare cash parked in a NIFTY 50 index fund (see parkingSettings; all optional). */
+  parking?: Partial<ParkingConfig>;
 }
+
+/**
+ * Spare cash: after the daily strategy buys, money no strategy is using is invested in a NIFTY 50 index
+ * fund (an ETF such as NIFTYBEES), so the account stays fully invested. When a strategy wants to buy a
+ * stock and cash is short, just enough of the fund is sold first. The fund has a trailing stop-loss like
+ * every holding, and it goes back to cash while the market filter says the market is falling.
+ */
+export interface ParkingConfig {
+  enabled: boolean;
+  /** NSE symbol of the index fund. */
+  symbol: string;
+  /** Share of the account always kept as cash for charges and intraday losses. */
+  keepCashPct: number;
+  /** Trailing stop: this far below the fund's highest close since buying. */
+  trailPct: number;
+  /** Smallest amount worth investing (avoids tiny orders). */
+  minAmount: number;
+}
+
+export const DEFAULT_PARKING: ParkingConfig = { enabled: true, symbol: 'NIFTYBEES', keepCashPct: 0.02, trailPct: 0.1, minAmount: 5000 };
+export const parkingSettings = (cfg: Pick<TradingConfig, 'parking'>): ParkingConfig => ({ ...DEFAULT_PARKING, ...(cfg.parking ?? {}) });
 
 export interface ProtectionConfig {
   /** No new buys while the NIFTY 50 closes below its `marketSmaDays` average (a falling market). */
@@ -151,6 +174,12 @@ export function loadTradingConfig(path = paths.tradingConfig): TradingConfig {
   if (!Number.isInteger(pr.marketSmaDays) || pr.marketSmaDays < 20 || pr.marketSmaDays > 400) errors.push('protection.marketSmaDays must be a whole number from 20 to 400');
   if (!(pr.drawdownBrakePct >= 0 && pr.drawdownBrakePct <= 0.5)) errors.push('protection.drawdownBrakePct must be from 0 (off) to 0.5');
   if (!Number.isInteger(pr.maxPerSector) || pr.maxPerSector < 0 || pr.maxPerSector > 50) errors.push('protection.maxPerSector must be a whole number from 0 (no limit) to 50');
+  const pk = parkingSettings(cfg);
+  if (typeof pk.enabled !== 'boolean') errors.push('parking.enabled must be true or false');
+  if (!/^[A-Z0-9&-]{1,20}$/.test(pk.symbol)) errors.push('parking.symbol must be an NSE symbol such as NIFTYBEES');
+  if (!(pk.keepCashPct >= 0.01 && pk.keepCashPct <= 0.5)) errors.push('parking.keepCashPct must be from 0.01 to 0.5');
+  if (!(pk.trailPct >= 0.03 && pk.trailPct <= 0.3)) errors.push('parking.trailPct must be from 0.03 to 0.3');
+  if (!(pk.minAmount >= 0)) errors.push('parking.minAmount must be 0 or more');
   const it = intradaySettings(cfg.intraday);
   if (typeof it.enabled !== 'boolean') errors.push('intraday.enabled must be true or false');
   if (!(it.allocationPct >= 0 && it.allocationPct <= 0.5)) errors.push('intraday.allocationPct must be from 0 to 0.5');

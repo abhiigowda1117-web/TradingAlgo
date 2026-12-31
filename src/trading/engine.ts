@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
-import { protectionSettings, type TradingConfig } from '../config';
+import { parkingSettings, protectionSettings, type TradingConfig } from '../config';
 import type { MarketData } from '../data/types';
 import { loadWatchlist, type Watchlist } from '../study/watchlist';
 import type { Candle, Side } from '../types';
@@ -66,6 +66,8 @@ export interface OrderIntent {
   strategy?: StrategyName;
   /** The company's sector (from the watchlist), for the per-sector limit. */
   sector?: string;
+  /** Spare cash invested in the NIFTY 50 index fund (not a strategy trade). */
+  parking?: boolean;
 }
 
 export type Protection = 'confirmed' | 'pending' | 'none';
@@ -96,6 +98,8 @@ export interface PositionState {
   manual?: boolean;
   /** The strategy that opened the position (absent on older positions: emaTrend). */
   strategy?: StrategyName;
+  /** Spare cash in the NIFTY 50 index fund: not counted as a stock holding; sold first when a strategy needs cash. */
+  parking?: boolean;
 }
 
 export interface EngineState {
@@ -502,11 +506,12 @@ export class Engine {
         ...(intent.manual ? { manual: true } : {}),
         ...(intent.strategy ? { strategy: intent.strategy } : {}),
         ...(intent.sector ? { sector: intent.sector } : {}),
+        ...(intent.parking ? { parking: true } : {}),
       });
       p.entryPrice = (p.entryPrice * p.qty + value) / (p.qty + delta);
       p.qty += delta;
       log.info(`BUY FILL ${intent.symbol} ${delta} @ ₹${price.toFixed(2)} (now ${p.qty} @ ₹${p.entryPrice.toFixed(2)}, stop ₹${p.stop.toFixed(2)}) [${intent.id}]`);
-      this.recordTrade({ symbol: intent.symbol, side: 'BUY', qty: delta, price, stop: p.stop, reason: intent.reason, studyScore: intent.studyScore, intentId: intent.id, orderId: intent.orderId, ...(intent.manual ? { manual: true } : {}), ...(intent.strategy ? { strategy: intent.strategy } : {}) });
+      this.recordTrade({ symbol: intent.symbol, side: 'BUY', qty: delta, price, stop: p.stop, reason: intent.reason, studyScore: intent.studyScore, intentId: intent.id, orderId: intent.orderId, ...(intent.manual ? { manual: true } : {}), ...(intent.strategy ? { strategy: intent.strategy } : {}), ...(intent.parking ? { strategy: 'parking', parking: true } : {}) });
     } else {
       const p = this.state.positions[intent.symbol];
       if (!p) {
@@ -514,9 +519,9 @@ export class Engine {
         return;
       }
       const qty = Math.min(delta, p.qty);
-      const reason = intent.kind === 'stop' ? 'stop hit' : (p.exitReason ?? 'exit');
+      const reason = intent.kind === 'stop' ? 'stop hit' : (p.exitReason ?? intent.reason ?? 'exit');
       log.info(`SELL FILL ${intent.symbol} ${qty} @ ₹${price.toFixed(2)}: ${reason} [${intent.id}]`);
-      this.recordTrade({ symbol: intent.symbol, side: 'SELL', qty, price, reason, pnl: (price - p.entryPrice) * qty, entryPrice: p.entryPrice, entryDate: p.entryDate, intentId: intent.id, orderId: intent.orderId, ...(p.manual ? { manual: true } : {}), ...(p.strategy ? { strategy: p.strategy } : {}) });
+      this.recordTrade({ symbol: intent.symbol, side: 'SELL', qty, price, reason, pnl: (price - p.entryPrice) * qty, entryPrice: p.entryPrice, entryDate: p.entryDate, intentId: intent.id, orderId: intent.orderId, ...(p.manual ? { manual: true } : {}), ...(p.strategy ? { strategy: p.strategy } : {}), ...(p.parking ? { strategy: 'parking', parking: true } : {}) });
       p.qty -= qty;
       if (p.qty <= 0) {
         delete this.state.positions[intent.symbol];
@@ -849,8 +854,8 @@ export class Engine {
     if (this.intentsFor(o.symbol, (i) => i.kind === 'entry' && (i.day === ctx.today || !FINAL_INTENT.has(i.status))).length) {
       return no(`${o.symbol} was already bought or tried today (one buy per stock per day).`);
     }
-    const inFlight = Object.values(this.state.intents).filter((i) => i.kind === 'entry' && !FINAL_INTENT.has(i.status) && !this.state.positions[i.symbol]);
-    if (Object.keys(this.state.positions).length + inFlight.length >= risk.maxOpenPositions) return no(`Already at the limit of ${risk.maxOpenPositions} open positions.`);
+    const inFlight = this.stockEntriesInFlight();
+    if (this.stockCount() + inFlight.length >= risk.maxOpenPositions) return no(`Already at the limit of ${risk.maxOpenPositions} open positions.`);
 
     let c;
     try {
@@ -867,11 +872,15 @@ export class Engine {
     const stop = price - strategy.stopAtr * a;
     if (!(stop > 0)) return no('Could not place a sensible stop-loss below the price.');
 
-    const { equity, cash, ltp } = await this.equity();
+    let { equity, cash, ltp } = await this.equity();
     if (dailyLossBreached(this.state.dayStartEquity ?? NaN, equity, risk)) return no('The daily loss limit is reached; no new buys today.');
-    const exposure =
-      Object.values(this.state.positions).reduce((s, p) => s + p.qty * ltp[p.symbol]!, 0) + inFlight.reduce((s, i) => s + (i.qty - i.appliedQty) * price, 0);
-    const size = positionSize({ equity, cash, price, stop, exposure }, risk, costModel(this.d.cfg));
+    const exposure = this.stockExposure(ltp) + inFlight.reduce((s, i) => s + (i.qty - i.appliedQty) * price, 0);
+    let size = positionSize({ equity, cash: cash + this.parkedValue(ltp), price, stop, exposure }, risk, costModel(this.d.cfg));
+    if (size.qty > 0 && size.qty * price * this.unitCost() > cash) {
+      await this.raiseCash(size.qty * price * this.unitCost() - cash, `cash for the website buy of ${o.symbol}`, ctx);
+      ({ equity, cash, ltp } = await this.equity());
+      size = positionSize({ equity, cash, price, stop, exposure }, risk, costModel(this.d.cfg));
+    }
     if (size.qty === 0) return no(`The risk rules allow no shares: ${size.reason}.`);
     const qty = o.maxQty ? Math.min(o.maxQty, size.qty) : size.qty;
 
@@ -922,6 +931,16 @@ export class Engine {
       if (p.exitReason) continue;
       try {
         const c = await this.candles(p.symbol, ctx.today);
+        if (p.parking) {
+          // Spare cash in the index fund: no strategy exit, only a trailing stop that never moves down.
+          p.highestClose = Math.max(p.highestClose, c.at(-1)!.close);
+          const trail = p.highestClose * (1 - parkingSettings(this.d.cfg).trailPct);
+          if (trail > p.stop) {
+            log.info(`Trail ${p.symbol} (spare cash) desired stop ₹${p.stop.toFixed(2)} -> ₹${trail.toFixed(2)}`);
+            p.stop = trail;
+          }
+          continue;
+        }
         if (p.manual) {
           // Hand-picked position: no strategy exit, only a trailing stop that never moves down.
           const a = atr(c, strategy.atrPeriod).at(-1);
@@ -958,7 +977,14 @@ export class Engine {
     if (!wl.entries.length) return log.warn('The watchlist has no stocks (no company passed the study). Choose another stock-picking style on the Market Watchlist page and refresh it; no new entries.');
     const prot = protectionSettings(this.d.cfg);
     const guard = await this.protectionGuard(prot);
-    if (guard) return log.warn(`No new buys today: ${guard} Holdings stay protected by their stop-losses.`);
+    if (guard) {
+      const pp = this.parked();
+      if (pp && !pp.exitReason && guard.includes('is below its')) {
+        this.requestExit(pp, 'market filter: the market is falling, spare cash moved out of the index fund back to cash');
+        await this.processExit(pp, ctx);
+      }
+      return log.warn(`No new buys today: ${guard} Holdings stay protected by their stop-losses.`);
+    }
     const sectorOf = new Map(wl.entries.filter((e) => e.sector).map((e) => [e.symbol, e.sector!]));
     const inSector = (sector: string) =>
       Object.values(this.state.positions).filter((p) => (p.sector ?? sectorOf.get(p.symbol)) === sector).length +
@@ -971,8 +997,8 @@ export class Engine {
     let full = false;
     for (const entry of wl.entries) {
       if (this.killSwitch() !== 'off') return log.warn('Kill switch activated during evaluation; no further entries');
-      const inFlight = Object.values(this.state.intents).filter((i) => i.kind === 'entry' && !FINAL_INTENT.has(i.status) && !this.state.positions[i.symbol]);
-      if (Object.keys(this.state.positions).length + inFlight.length >= risk.maxOpenPositions) {
+      const inFlight = this.stockEntriesInFlight();
+      if (this.stockCount() + inFlight.length >= risk.maxOpenPositions) {
         full = true;
         break;
       }
@@ -1013,12 +1039,16 @@ export class Engine {
           continue;
         }
 
-        const { equity, cash, ltp } = await this.equity();
+        let { equity, cash, ltp } = await this.equity();
         if (dailyLossBreached(this.state.dayStartEquity ?? NaN, equity, risk)) return log.warn('Daily loss limit reached during evaluation; no further entries');
-        const exposure =
-          Object.values(this.state.positions).reduce((a, p) => a + p.qty * ltp[p.symbol]!, 0) +
-          inFlight.reduce((a, i) => a + (i.qty - i.appliedQty) * price, 0);
-        const size = positionSize({ equity, cash, price, stop: sig.stop, exposure }, risk, costModel(this.d.cfg));
+        const exposure = this.stockExposure(ltp) + inFlight.reduce((a, i) => a + (i.qty - i.appliedQty) * price, 0);
+        // Spare cash in the index fund counts as available: just enough of it is sold first.
+        let size = positionSize({ equity, cash: cash + this.parkedValue(ltp), price, stop: sig.stop, exposure }, risk, costModel(this.d.cfg));
+        if (size.qty > 0 && size.qty * price * this.unitCost() > cash) {
+          await this.raiseCash(size.qty * price * this.unitCost() - cash, `cash for buying ${entry.symbol}`, ctx);
+          ({ equity, cash, ltp } = await this.equity());
+          size = positionSize({ equity, cash, price, stop: sig.stop, exposure }, risk, costModel(this.d.cfg));
+        }
         if (size.qty === 0) {
           log.info(`Skip ${entry.symbol}: ${size.reason}`);
           continue;
@@ -1047,6 +1077,7 @@ export class Engine {
         if (isAuthError(e)) throw e;
       }
     }
+    await this.parkSpareCash(ctx);
     const label = buyers.map((id) => STRATEGIES.find((x) => x.id === id)?.name.split(' (')[0] ?? id).join(' + ');
     this.d.alert?.(`📊 Daily check (${label}): ${checked} of ${wl.entries.length} watchlist stocks checked, ${bought} bought.`);
     log.info(
@@ -1061,6 +1092,99 @@ export class Engine {
    * - market filter: no new buys while the NIFTY 50 closes below its `marketSmaDays` average.
    * Returns the reason to skip buying today, or undefined.
    */
+  // ---------------------------------------------------------------- spare cash (index fund)
+
+  private parked(): PositionState | undefined {
+    return Object.values(this.state.positions).find((p) => p.parking);
+  }
+
+  /** Stock holdings (the index fund holding spare cash is not counted). */
+  private stockCount(): number {
+    return Object.values(this.state.positions).filter((p) => !p.parking).length;
+  }
+
+  private stockEntriesInFlight(): OrderIntent[] {
+    return Object.values(this.state.intents).filter((i) => i.kind === 'entry' && !i.parking && !FINAL_INTENT.has(i.status) && !this.state.positions[i.symbol]);
+  }
+
+  private stockExposure(ltp: Record<string, number>): number {
+    return Object.values(this.state.positions).reduce((a, p) => (p.parking ? a : a + p.qty * ltp[p.symbol]!), 0);
+  }
+
+  /** What selling the index fund would bring in, after charges (0 while it is already being sold). */
+  private parkedValue(ltp: Record<string, number>): number {
+    const p = this.parked();
+    if (!p || p.exitReason || !isPositive(ltp[p.symbol])) return 0;
+    return (p.qty * ltp[p.symbol]!) / this.unitCost();
+  }
+
+  private unitCost(): number {
+    return 1 + this.d.cfg.backtest.costPct + this.d.cfg.backtest.slippagePct;
+  }
+
+  /** Sells just enough of the index fund to free `amount` rupees; its stop-loss is re-placed for the rest. */
+  private async raiseCash(amount: number, why: string, ctx: TickCtx): Promise<void> {
+    const p = this.parked();
+    if (!p || p.exitReason || !(amount > 0)) return;
+    const px = await this.ltp(p.symbol);
+    if (px === undefined) return log.warn(`${p.symbol}: no price, so no spare cash could be freed for ${why}`);
+    const qty = Math.min(p.qty, Math.ceil((amount * this.unitCost() * 1.01) / px));
+    if (qty >= p.qty) {
+      this.requestExit(p, `spare cash used: ${why}`);
+      return this.processExit(p, ctx);
+    }
+    // A stop-loss covers the whole holding; cancel it (confirmed) before selling part.
+    const si = p.stopIntentId ? this.state.intents[p.stopIntentId] : undefined;
+    if (si && !FINAL_INTENT.has(si.status)) {
+      if (si.status !== 'working' || !si.orderId) return log.warn(`${p.symbol}: stop-loss still resolving; spare cash not freed for ${why}`);
+      try {
+        await this.d.broker.cancelOrder(si.orderId);
+      } catch (e) {
+        log.warn(`Cancel stop ${si.orderId} for ${p.symbol}: ${(e as Error).message}`);
+      }
+      await this.syncIntent(si, ctx);
+      if (!this.state.positions[p.symbol]) return;
+      if (!FINAL_INTENT.has(si.status)) return log.warn(`${p.symbol}: stop-loss not confirmed cancelled; spare cash not freed for ${why}`);
+    }
+    p.protection = 'none';
+    const intent = this.newIntent('exit', p.symbol, 'SELL', qty, ctx.today, { reason: `spare cash used: ${why}` });
+    log.info(`SELL ${p.symbol} ${qty} of ${p.qty} (spare cash used: ${why}) [${intent.id}]`);
+    await this.send(intent);
+    if (intent.status === 'working') await this.resolveSoon(intent, ctx);
+    const left = this.state.positions[p.symbol];
+    if (left) await this.protect(left, ctx);
+    this.save();
+  }
+
+  /** After the daily buys: invests money no strategy is using in the NIFTY 50 index fund, keeping a small cash reserve. */
+  private async parkSpareCash(ctx: TickCtx): Promise<void> {
+    const pk = parkingSettings(this.d.cfg);
+    if (!pk.enabled || ctx.blocked.length || this.killSwitch() !== 'off') return;
+    if (Object.values(this.state.intents).some((i) => i.kind !== 'stop' && !FINAL_INTENT.has(i.status))) return;
+    const existing = this.state.positions[pk.symbol];
+    if (existing && !existing.parking) return log.warn(`${pk.symbol} is held as a strategy trade, so spare cash is not added to it.`);
+    if (existing?.exitReason) return;
+    const { equity, cash } = await this.equity();
+    const spare = cash - equity * pk.keepCashPct;
+    if (spare < Math.max(pk.minAmount, 1)) return;
+    const px = await this.ltp(pk.symbol);
+    if (px === undefined) return log.warn(`Spare cash not invested: no price for ${pk.symbol}.`);
+    const qty = Math.floor(spare / (px * this.unitCost()));
+    if (qty <= 0) return;
+    const intent = this.newIntent('entry', pk.symbol, 'BUY', qty, ctx.today, {
+      plannedStop: existing ? existing.stop : px * (1 - pk.trailPct),
+      highestClose: px,
+      reason: 'spare cash invested in the NIFTY 50 index fund',
+      parking: true,
+    });
+    log.info(`BUY ${pk.symbol} ${qty} @ ~₹${px.toFixed(2)}: spare cash ₹${Math.round(spare).toLocaleString('en-IN')} invested in the NIFTY 50 index fund (kept ₹${Math.round(cash - spare).toLocaleString('en-IN')} as cash) [${intent.id}]`);
+    await this.send(intent);
+    if (intent.status === 'working') await this.resolveSoon(intent, ctx);
+    const p = this.state.positions[pk.symbol];
+    if (p) await this.protect(p, ctx);
+    this.save();
+  }
+
   private async protectionGuard(prot: ReturnType<typeof protectionSettings>): Promise<string | undefined> {
     if (prot.drawdownBrakePct > 0) {
       const { equity } = await this.equity();

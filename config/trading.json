@@ -25,6 +25,13 @@
     "drawdownBrakePct": 0.1,
     "maxPerSector": 3
   },
+  "parking": {
+    "enabled": true,
+    "symbol": "NIFTYBEES",
+    "keepCashPct": 0.02,
+    "trailPct": 0.1,
+    "minAmount": 5000
+  },
   "intraday": {
     "enabled": true,
     "allocationPct": 0.2,

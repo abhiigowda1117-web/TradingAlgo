@@ -184,6 +184,7 @@ export function Risk() {
               )}
               <li>Every trade has a stop-loss from the moment it opens</li>
               <li>No leverage, no all-in bets: each trade risks a small, fixed share of the account</li>
+              <li>Spare cash goes into the NIFTY 50 index fund (NIFTYBEES), keeping 2% as cash; it is sold first when a strategy needs money, and back to cash when the market is falling</li>
             </ul>
           </div>
         )}

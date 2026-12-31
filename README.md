@@ -157,6 +157,14 @@ Every page shows the same four numbers:
 - **Total P&L**: every day since the account started with `PAPER_CAPITAL`.
 - **Invested**.
 
+### Spare cash in the NIFTY 50 index fund (fully invested)
+After the daily buys at 15:10, money no strategy is using goes into **NIFTYBEES**, the NIFTY 50 index fund. 2% always stays as cash for charges (`parking` in `config/trading.json`).
+- When a strategy wants to buy a stock and cash is short, the engine first sells just enough of the fund.
+- The fund has a stop-loss 10% under its highest close; the stop only moves up.
+- While the NIFTY 50 is below its 200-day average (the market filter), the fund is sold back to cash.
+- The fund does not count towards the 15-stock limit, and it shows as "Spare cash · NIFTY 50 index fund".
+- `"parking": { "enabled": false }` switches this off.
+
 ### Momentum leaders (second daily strategy)
 Buys strong companies in a long-term uptrend (50 > 150 > 200-day averages, near the 52-week high) when they break out to a new 20-day high on 1.5x volume.
 - **Exits:** the stop starts at most 8% under the price and trails 12% under the highest close; it also sells if the price closes below the 50-day average.

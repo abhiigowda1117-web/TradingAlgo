@@ -63,7 +63,7 @@ export function Desk() {
         pnl: p.pnl,
         stop: p.protectedStop ?? p.stop,
         target: p.strategy === 'ema548' && risk > 0 ? p.entryPrice + 2 * risk : null,
-        strategy: p.manual ? 'Manual' : p.strategy === 'ema548' ? 'EMA 5/48 + RSI + MACD' : p.strategy ? `${p.strategy} (sold by EMA 5/48 rules)` : '—',
+        strategy: p.parking ? 'Spare cash · NIFTY 50 index fund' : p.manual ? 'Manual' : p.strategy === 'ema548' ? 'EMA 5/48 + RSI + MACD' : p.strategy === 'momentum' ? 'Momentum leaders' : p.strategy ? `${p.strategy} (now sold by EMA 5/48 rules)` : '—',
       };
     });
     const intraday = (it?.positions ?? []).map((p) => ({

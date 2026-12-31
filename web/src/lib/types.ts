@@ -12,6 +12,7 @@ export interface Position {
   initialStop?: number;
   strategy?: string;
   manual?: boolean;
+  parking?: boolean;
   last: number | null;
   value: number | null;
   pnl: number | null;

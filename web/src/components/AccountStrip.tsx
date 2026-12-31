@@ -9,6 +9,14 @@ const Tile = ({ label, value, sub, cls = '' }: { label: string; value: string; s
   </div>
 );
 
+function investedText(e: EngineStatus): string {
+  const stocks = e.positions.filter((p) => !p.parking);
+  const fund = e.positions.find((p) => p.parking);
+  const parts = [`${stocks.length} ${stocks.length === 1 ? 'stock' : 'stocks'}`];
+  if (fund) parts.push(`${fund.value != null ? inr(fund.value) : 'some'} in the NIFTY 50 fund`);
+  return `${parts.join(' + ')}${e.investedPct != null ? ` (${pct(e.investedPct, 0)})` : ''}${e.cash != null ? ` · ${inr(e.cash)} cash` : ''}`;
+}
+
 /**
  * The same four account numbers on every page, with plain labels: what the account is worth, today's
  * profit or loss, the profit or loss since the account started, and what is invested.
@@ -29,7 +37,7 @@ export function AccountStrip({ e }: { e: EngineStatus | null | undefined }) {
         <Tile
           label="Invested"
           value={e?.equity != null && e.cash != null ? inr(Math.max(0, e.equity - e.cash)) : '—'}
-          sub={e ? `in ${e.positions.length} ${e.positions.length === 1 ? 'stock' : 'stocks'}${e.investedPct != null ? ` (${pct(e.investedPct, 0)})` : ''}${e.cash != null ? ` · ${inr(e.cash)} cash free` : ''}` : ''}
+          sub={e ? investedText(e) : ''}
         />
       </div>
       <p className="px-1 text-[11px] text-slate-500">

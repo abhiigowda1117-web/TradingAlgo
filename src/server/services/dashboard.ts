@@ -101,6 +101,7 @@ export function latestBacktest(path: string): BacktestSummary | null {
 const STRATEGY_NAMES: Record<string, string> = {
   ...Object.fromEntries(STRATEGIES.map((s) => [s.id, s.name])),
   ...Object.fromEntries(INTRADAY_STRATEGIES.map((s) => [s.id, s.name])),
+  parking: 'Spare cash · NIFTY 50 index fund',
   emaTrend: 'EMA Trend (removed)',
   donchian: 'Donchian Breakout (removed)',
   momentum52: '52-Week High Momentum (removed)',
