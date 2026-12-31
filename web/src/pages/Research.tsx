@@ -141,6 +141,41 @@ function LiveStats({ symbol }: { symbol: string }) {
   );
 }
 
+/** Downloads the report as a PDF in the fixed AlgoTrade report layout (same sections for every company). */
+function PdfButton({ r }: { r: ResearchReport }) {
+  const [params] = useSearchParams();
+  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const download = async () => {
+    setState({ busy: true });
+    const qs = new URLSearchParams({ q: params.get('q') || r.symbol });
+    if (params.get('peers')) qs.set('peers', params.get('peers')!);
+    try {
+      const res = await fetch(`/api/research/pdf?${qs}`, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Download failed (HTTP ${res.status})`);
+      const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? `${r.symbol}-research.pdf`;
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setState({ busy: false });
+    } catch (e) {
+      setState({ busy: false, error: (e as Error).message });
+    }
+  };
+  return (
+    <>
+      <button type="button" className="btn mt-3" onClick={() => void download()} disabled={state.busy}>
+        {state.busy ? 'Preparing PDF…' : '📄 Download PDF report'}
+      </button>
+      {state.error && <span className="ml-2 text-xs text-down">{state.error}</span>}
+    </>
+  );
+}
+
 function Report({ r }: { r: ResearchReport }) {
   const [showChart, setShowChart] = useState(false);
   const chartRef = useRef<HTMLDivElement>(null);
@@ -187,6 +222,7 @@ function Report({ r }: { r: ResearchReport }) {
             <button type="button" className="btn mt-3" onClick={() => setShowChart((x) => !x)} aria-expanded={showChart}>
               {showChart ? 'Hide chart' : '📈 View Chart'}
             </button>{' '}
+            <PdfButton r={r} />{' '}
             {r.buffett && (
               <button type="button" className="btn mt-3" onClick={() => (showBuffett ? buffettRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : setShowBuffett(true))}>
                 🎩 Buffett's analysis

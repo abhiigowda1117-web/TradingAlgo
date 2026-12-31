@@ -157,6 +157,23 @@ Every page shows the same four numbers:
 - **Total P&L**: every day since the account started with `PAPER_CAPITAL`.
 - **Invested**.
 
+### Company Research: Download PDF report
+On **Company Research**, after searching a company, press **📄 Download PDF report**. Every report has the same 12 numbered sections in the same order, so reports can be filed and compared:
+1. Report details (report number `AT-SYMBOL-YYYYMMDD`, date, prepared by, sources)
+2. Executive summary
+3. Company overview
+4. Fundamentals
+5. Financial statements
+6. Technical analysis
+7. Warren Buffett's checklist
+8. News and announcements
+9. Competitor comparison
+10. Risks and red flags
+11. Conclusion
+12. Sources and disclaimer
+
+Every page has a header with the report number, and a footer with "Page X of Y". Missing figures are printed as "Not Available"; nothing is made up.
+
 ### Spare cash in the NIFTY 50 index fund (fully invested)
 After the daily buys at 15:10, money no strategy is using goes into **NIFTYBEES**, the NIFTY 50 index fund. 2% always stays as cash for charges (`parking` in `config/trading.json`).
 - When a strategy wants to buy a stock and cash is short, the engine first sells just enough of the fund.

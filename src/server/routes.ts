@@ -7,7 +7,9 @@ import { LARGE_CAPS, marketMovers, marketOverview, sessionStatus, type MarketMov
 import type { ResearchReport } from '../research/research';
 import type { ResearchRepo } from './db/repositories';
 import type { TradingConfig } from '../config';
-import type { ApiActions, ApiRoutes } from './app';
+import type { SessionRecord } from './db/repositories';
+import { FileResponse, type ApiActions, type ApiRoutes } from './app';
+import { researchPdf, reportId } from '../research/pdf';
 import { listManualOrders, queueManualOrder } from '../trading/manualOrders';
 import { readActiveStrategy, writeActiveStrategy } from '../trading/activeStrategy';
 import { STRATEGIES } from '../trading/strategy';
@@ -462,7 +464,16 @@ export function apiRoutes(d: RouteDeps): ApiRoutes {
     },
     '/api/backtest/latest': () => latestBacktest(d.backtestResult) ?? { none: true, hint: 'Run: npm run portfolio -- --json data/backtests/latest.json' },
     '/api/settings': () => settingsView(d.tradingConfig, d.env),
-    '/api/research': async (q, session) => {
+    '/api/research': (q, session) => researchReport(q, session),
+    '/api/research/pdf': async (q, session) => {
+      const report = (await researchReport(q, session)) as ResearchReport;
+      const pdf = await researchPdf(report, session.username);
+      return new FileResponse(pdf, 'application/pdf', `${reportId(report)}.pdf`);
+    },
+    '/api/research/recent': async (_q, session) => (d.researchRepo ? d.researchRepo.recent(session.userId) : []),
+  };
+
+  async function researchReport(q: URLSearchParams, session: SessionRecord): Promise<unknown> {
       if (!d.research) throw new HttpError(503, 'Research is not configured on this server');
       const query = (q.get('q') ?? '').trim();
       const peers = (q.get('peers') ?? '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
@@ -488,7 +499,5 @@ export function apiRoutes(d: RouteDeps): ApiRoutes {
       if (researchCache.size > 100) researchCache.delete(researchCache.keys().next().value!);
       await d.researchRepo?.save(session.userId, report.symbol, report.generatedAt, report).catch(() => undefined);
       return report;
-    },
-    '/api/research/recent': async (_q, session) => (d.researchRepo ? d.researchRepo.recent(session.userId) : []),
-  };
+  }
 }

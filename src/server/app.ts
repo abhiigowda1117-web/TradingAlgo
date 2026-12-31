@@ -13,6 +13,15 @@ import type { SessionRecord, SessionRepo, SystemLogRepo, UserRepo } from './db/r
  * The API is read-only towards trading: it never imports broker or engine execution code.
  */
 
+/** A file download returned by a GET handler (e.g. a PDF report) instead of JSON. */
+export class FileResponse {
+  constructor(
+    readonly body: Buffer,
+    readonly type: string,
+    readonly filename: string,
+  ) {}
+}
+
 export interface ApiRoutes {
   /** Protected GET handlers, keyed by path. They receive the query string and return JSON. */
   [path: string]: (q: URLSearchParams, session: SessionRecord) => Promise<unknown> | unknown;
@@ -299,7 +308,17 @@ export function createApp(d: AppDeps): Server {
         if (req.method !== 'GET') requireCsrf(req, session); // state-changing routes (Phase 2) need CSRF
         throw new HttpError(404, 'Not found');
       }
-      return send(res, 200, await handler(url.searchParams, session));
+      const result = await handler(url.searchParams, session);
+      if (result instanceof FileResponse) {
+        res.writeHead(200, {
+          ...baseHeaders(result.type),
+          'Cache-Control': 'no-store',
+          'Content-Length': String(result.body.length),
+          'Content-Disposition': `attachment; filename="${result.filename.replace(/[^A-Za-z0-9._-]/g, '_')}"`,
+        });
+        return res.end(result.body);
+      }
+      return send(res, 200, result);
     } catch (e) {
       const status = e instanceof HttpError ? e.status : 500;
       if (status === 500) console.error(`API error on ${req.method} ${path}: ${(e as Error).stack ?? e}`);
