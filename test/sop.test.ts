@@ -211,7 +211,7 @@ describe('PDF report in the step-by-step format', () => {
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
     const text = pdfText(pdf);
     if (text === null) return;
-    const order = ['Verdict at a glance', '1 Business model', '2 P&L: growth and margins', '3 Balance sheet health', '4 Concalls: what management plans', '5 Projection from guidance', '6 Valuation and peers', '7 Risks and red flags', '8 Words used in this report'];
+    const order = ['Verdict at a glance', 'STEP 1 Business model', 'STEP 2 P&L: growth and margins', 'STEP 3 Balance sheet health', 'STEP 4 Concalls: what management plans', 'STEP 5 Projection from guidance', 'STEP 6 Valuation and peers', 'STEP 7 Risks and red flags', 'STEP 8 Words used in this report'];
     let at = -1;
     for (const s of order) {
       const i = text.replace(/\s+/g, ' ').indexOf(s, at + 1);

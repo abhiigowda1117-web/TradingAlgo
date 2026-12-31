@@ -7,32 +7,36 @@ const cr = (v: number | null | undefined) => (ok(v) ? `₹${(v / 1e7).toLocaleSt
 const pc = (v: number | null | undefined) => (ok(v) ? `${(v * 100).toFixed(1)}%` : '—');
 const rs = (v: number | null | undefined) => (ok(v) ? `₹${v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—');
 
-const TONE: Record<Tone, { text: string; bg: string; bar: string; tag: string }> = {
-  good: { text: 'text-emerald-300', bg: 'bg-emerald-500/15', bar: 'bg-emerald-400', tag: 'Good' },
-  ok: { text: 'text-amber-300', bg: 'bg-amber-500/15', bar: 'bg-amber-400', tag: 'OK' },
-  bad: { text: 'text-red-300', bg: 'bg-red-500/15', bar: 'bg-red-400', tag: 'Weak' },
-  unknown: { text: 'text-slate-300', bg: 'bg-slate-500/15', bar: 'bg-slate-500', tag: 'N/A' },
+const TONE: Record<Tone, { dot: string; tag: string }> = {
+  good: { dot: 'bg-emerald-400', tag: 'Good' },
+  ok: { dot: 'bg-amber-400', tag: 'Fair' },
+  bad: { dot: 'bg-red-400', tag: 'Weak' },
+  unknown: { dot: 'bg-slate-500', tag: 'N/A' },
 };
+const Status = ({ t }: { t: Tone }) => (
+  <span className="inline-flex items-center gap-1.5 text-xs text-slate-300">
+    <span className={`h-2 w-2 rounded-full ${TONE[t].dot}`} />
+    {TONE[t].tag}
+  </span>
+);
 
 /** One colour per step, the same as in the PDF. */
 const STEPS = [
-  { id: 'sop-business', n: 1, title: 'Business model', color: 'bg-blue-600', border: 'border-blue-500/40', hint: 'What do they sell, how is it made and sold, who pays?' },
-  { id: 'sop-pnl', n: 2, title: 'P&L: growth and margins', color: 'bg-emerald-600', border: 'border-emerald-500/40', hint: 'Growing quarter on quarter and year on year? No growth, no investment.' },
-  { id: 'sop-balance', n: 3, title: 'Balance sheet health', color: 'bg-violet-600', border: 'border-violet-500/40', hint: 'Debt, cash, receivables, safety cushion.' },
-  { id: 'sop-concall', n: 4, title: 'Concalls: what management plans', color: 'bg-orange-600', border: 'border-orange-500/40', hint: 'Read 3–4 quarters to understand their 3–5 year vision.' },
-  { id: 'sop-projection', n: 5, title: 'Projection from guidance', color: 'bg-indigo-600', border: 'border-indigo-500/40', hint: 'Guidance → next 2 years → market cap → share price.' },
+  { id: 'sop-business', n: 1, title: 'Business model', hint: 'What do they sell, how is it made and sold, who pays?' },
+  { id: 'sop-pnl', n: 2, title: 'P&L: growth and margins', hint: 'Growing quarter on quarter and year on year? No growth, no investment.' },
+  { id: 'sop-balance', n: 3, title: 'Balance sheet health', hint: 'Debt, cash, receivables, safety cushion.' },
+  { id: 'sop-concall', n: 4, title: 'Concalls: what management plans', hint: 'Read 3–4 quarters to understand their 3–5 year vision.' },
+  { id: 'sop-projection', n: 5, title: 'Projection from guidance', hint: 'Guidance → next 2 years → market cap → share price.' },
 ] as const;
 
 function Step({ i, children }: { i: number; children: ReactNode }) {
   const s = STEPS[i]!;
   return (
-    <section id={s.id} className={`scroll-mt-16 rounded-2xl border ${s.border} bg-ink-850 p-4`}>
-      <header className={`-mx-4 -mt-4 mb-4 flex items-center gap-3 rounded-t-2xl ${s.color} px-4 py-3`}>
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-sm font-bold text-slate-900">{s.n}</span>
-        <div>
-          <h3 className="font-semibold text-white">{s.title}</h3>
-          <p className="text-xs text-white/80">{s.hint}</p>
-        </div>
+    <section id={s.id} className="scroll-mt-16 rounded-2xl border border-white/10 bg-ink-850 p-4">
+      <header className="mb-4 border-b border-white/10 pb-3">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Step {s.n}</p>
+        <h3 className="text-lg font-semibold text-slate-100">{s.title}</h3>
+        <p className="text-xs text-slate-400">{s.hint}</p>
       </header>
       {children}
     </section>
@@ -43,13 +47,12 @@ function Checks({ items }: { items: Check[] }) {
   return (
     <ul className="space-y-2">
       {items.map((c) => (
-        <li key={c.label} className="flex gap-3 rounded-lg border border-white/5 bg-ink-900 p-3">
-          <span className={`w-1 shrink-0 rounded ${TONE[c.tone].bar}`} />
-          <div className="min-w-0 flex-1">
+        <li key={c.label} className="border-b border-white/5 pb-2 last:border-0">
+          <div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="text-sm font-medium">{c.label}</span>
-              <span className={`text-sm font-semibold ${c.tone === 'unknown' ? 'text-slate-200' : TONE[c.tone].text}`}>{c.value}</span>
-              <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONE[c.tone].bg} ${TONE[c.tone].text}`}>{TONE[c.tone].tag}</span>
+              <span className="text-sm font-semibold text-slate-100">{c.value}</span>
+              <Status t={c.tone} />
             </div>
             {c.explain && <p className="mt-1 text-xs leading-relaxed text-slate-400">{c.explain}</p>}
           </div>
@@ -59,7 +62,7 @@ function Checks({ items }: { items: Check[] }) {
   );
 }
 
-const Growth = ({ v }: { v: number | null | undefined }) => (ok(v) ? <span className={v >= 0 ? 'text-up' : 'text-down'}>{v >= 0 ? '▲' : '▼'} {pc(Math.abs(v))}</span> : <span className="text-slate-500">–</span>);
+const Growth = ({ v }: { v: number | null | undefined }) => (ok(v) ? <span>{v >= 0 ? '+' : '−'}{pc(Math.abs(v))}</span> : <span className="text-slate-500">–</span>);
 
 function PnlTable({ rows, quarter, lender }: { rows: PnlRow[]; quarter: boolean; lender: boolean }) {
   return (
@@ -140,7 +143,7 @@ function ExportPdf({ query, symbol }: { query: string; symbol: string }) {
         type="button"
         onClick={() => void download()}
         disabled={busy}
-        className="flex items-center gap-2 rounded-full bg-gradient-to-r from-indigo-500 to-blue-500 px-5 py-3 text-sm font-semibold text-white shadow-xl shadow-indigo-900/40 transition hover:brightness-110 disabled:opacity-70"
+        className="flex items-center gap-2 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white shadow-xl shadow-black/50 transition hover:brightness-110 disabled:opacity-70"
       >
         <span aria-hidden>📄</span>
         {busy ? 'Preparing PDF…' : 'Export PDF'}
@@ -190,12 +193,12 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-indigo-950/60 to-ink-850 p-4">
+      <div className="rounded-2xl border border-white/10 bg-ink-850 p-4">
         <h2 className="text-lg font-semibold">📑 Step-by-step research report</h2>
         <p className="mt-1 text-sm text-slate-400">The same 5 steps for every company, as a mentor would teach. Press <b>Export PDF</b> (bottom-right) to download it in this format.</p>
         <nav className="mt-3 flex flex-wrap gap-2" aria-label="Report steps">
           {STEPS.map((s) => (
-            <a key={s.id} href={`#${s.id}`} className={`rounded-full ${s.color} px-3 py-1 text-xs font-semibold text-white hover:brightness-110`}>
+            <a key={s.id} href={`#${s.id}`} className="rounded-full border border-white/15 px-3 py-1 text-xs font-medium text-slate-300 hover:bg-white/5">
               {s.n} {s.title.split(':')[0]}
             </a>
           ))}
@@ -208,7 +211,7 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
 
       <Step i={0}>
         <p className="text-sm leading-relaxed text-slate-300">{sop.business.description ?? 'Company description Not Available.'}</p>
-        <h4 className="mt-4 text-sm font-semibold text-blue-300">How a {g.title.toLowerCase()} business works</h4>
+        <h4 className="mt-4 text-sm font-semibold text-slate-200">How a {g.title.toLowerCase()} business works</h4>
         <p className="text-xs text-slate-500">A general guide for this type of business. Check the investor presentation for this company’s exact mix.</p>
         <dl className="mt-2 grid gap-2 sm:grid-cols-2">
           {[
@@ -219,31 +222,31 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
             ['Asset-heavy or light?', `${sop.business.assetType.label}. ${sop.business.assetType.basis}`],
             ['How does it make money?', g.earns],
           ].map(([k, v]) => (
-            <div key={k} className="rounded-lg bg-blue-500/10 p-3">
-              <dt className="text-xs font-semibold text-blue-300">{k}</dt>
+            <div key={k} className="rounded-lg bg-white/5 p-3">
+              <dt className="text-xs font-semibold text-slate-200">{k}</dt>
               <dd className="mt-1 text-sm text-slate-200">{v}</dd>
             </div>
           ))}
         </dl>
-        {g.extra?.map((x) => <p key={x} className="mt-2 rounded-lg border border-blue-500/20 p-3 text-sm text-slate-300">{x}</p>)}
-        <h4 className="mt-4 text-sm font-semibold text-blue-300">Numbers that matter most for this business</h4>
+        {g.extra?.map((x) => <p key={x} className="mt-2 rounded-lg border border-white/10 p-3 text-sm text-slate-300">{x}</p>)}
+        <h4 className="mt-4 text-sm font-semibold text-slate-200">Numbers that matter most for this business</h4>
         <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-slate-300">{g.watch.map((w) => <li key={w}>{w}</li>)}</ul>
       </Step>
 
       <Step i={1}>
-        <div className={`rounded-lg p-3 ${TONE[sop.pnl.growth.tone].bg}`}>
-          <p className={`font-semibold ${TONE[sop.pnl.growth.tone].text}`}>{sop.pnl.growth.verdict}</p>
+        <div className="rounded-lg border border-white/10 p-3">
+          <p className="flex items-center gap-2 font-semibold text-slate-100"><span className={`h-2.5 w-2.5 rounded-full ${TONE[sop.pnl.growth.tone].dot}`} />{sop.pnl.growth.verdict}</p>
           <ul className="mt-1 list-disc pl-5 text-sm text-slate-300">{sop.pnl.growth.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
         </div>
-        <h4 className="mt-4 text-sm font-semibold text-emerald-300">Year on year</h4>
+        <h4 className="mt-4 text-sm font-semibold text-slate-200">Year on year</h4>
         {sop.pnl.annual.length ? <PnlTable rows={sop.pnl.annual} quarter={false} lender={sop.lender} /> : <p className="text-sm text-slate-500">Not Available.</p>}
-        <h4 className="mt-4 text-sm font-semibold text-emerald-300">Quarter on quarter</h4>
+        <h4 className="mt-4 text-sm font-semibold text-slate-200">Quarter on quarter</h4>
         {sop.pnl.quarterly.length ? <PnlTable rows={sop.pnl.quarterly.slice(-6)} quarter lender={sop.lender} /> : <p className="text-sm text-slate-500">Quarterly figures Not Available from the free data feed; check the latest results on NSE.</p>}
-        <h4 className="mb-2 mt-4 text-sm font-semibold text-emerald-300">Margins: how much of each ₹100 is kept</h4>
+        <h4 className="mb-2 mt-4 text-sm font-semibold text-slate-200">Margins: how much of each ₹100 is kept</h4>
         <Checks items={sop.pnl.margins} />
         {sop.lenderHealth && (
           <>
-            <h4 className="mb-2 mt-4 text-sm font-semibold text-emerald-300">Bank health: margin, ROA and NPA</h4>
+            <h4 className="mb-2 mt-4 text-sm font-semibold text-slate-200">Bank health: margin, ROA and NPA</h4>
             <Checks items={sop.lenderHealth} />
           </>
         )}
@@ -254,8 +257,8 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
       </Step>
 
       <Step i={3}>
-        <div className="rounded-lg bg-orange-500/10 p-3">
-          <p className="text-sm font-semibold text-orange-300">Questions to answer from the concalls</p>
+        <div className="rounded-lg bg-white/5 p-3">
+          <p className="text-sm font-semibold text-slate-200">Questions to answer from the concalls</p>
           <ul className="mt-1 list-disc pl-5 text-sm text-slate-300">{sop.concall.questions.map((x) => <li key={x}>{x}</li>)}</ul>
         </div>
         {sop.concall.items.length ? (
@@ -264,14 +267,14 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
               <li key={`${d.date}-${d.subject}`} className="rounded-lg border border-white/5 bg-ink-900 p-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="font-medium">{d.date}</span>
-                  <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-[11px] font-semibold capitalize text-orange-300">{d.kind}</span>
+                  <span className="rounded-full bg-white/5 px-2 py-0.5 text-[11px] font-semibold capitalize text-slate-200">{d.kind}</span>
                   {d.link && <a href={d.link} target="_blank" rel="noopener noreferrer" className="text-xs text-accent hover:underline">Open filing ↗</a>}
                 </div>
                 <p className="mt-1 text-xs text-slate-400">{d.subject}</p>
                 {d.quotes.length > 0 && (
                   <div className="mt-2 space-y-1.5">
                     <p className="text-[11px] text-slate-500">Copied word for word from the transcript (may include analysts’ questions):</p>
-                    {d.quotes.map((x) => <blockquote key={x} className="border-l-2 border-orange-400 pl-3 text-sm italic text-slate-200">“{x}”</blockquote>)}
+                    {d.quotes.map((x) => <blockquote key={x} className="border-l-2 border-slate-500 pl-3 text-sm italic text-slate-200">“{x}”</blockquote>)}
                   </div>
                 )}
                 {d.error && <p className="mt-1 text-xs text-amber-300">Could not read automatically ({d.error}); open the filing.</p>}
@@ -285,8 +288,8 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
           </p>
         )}
         {sop.concall.hints.length > 0 && (
-          <div className="mt-3 rounded-lg border border-orange-500/30 p-3 text-sm">
-            <p className="font-semibold text-orange-300">Possible guidance numbers spotted (check them in the transcript)</p>
+          <div className="mt-3 rounded-lg border border-white/10 p-3 text-sm">
+            <p className="font-semibold text-slate-200">Possible guidance numbers spotted (check them in the transcript)</p>
             <ul className="mt-1 list-disc pl-5 text-slate-300">{sop.concall.hints.map((h) => <li key={h}>{h}</li>)}</ul>
           </div>
         )}
@@ -304,7 +307,7 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
               ['capacity', 'They gave units (centres, stores, plants…)'],
             ] as const
           ).map(([m, label]) => (
-            <button key={m} type="button" role="radio" aria-checked={inputs.method === m} onClick={() => setInputs((i) => ({ ...i, method: m }))} className={`rounded-full px-3 py-1.5 text-xs font-semibold ${inputs.method === m ? 'bg-indigo-600 text-white' : 'bg-ink-900 text-slate-300 hover:bg-ink-700'}`}>
+            <button key={m} type="button" role="radio" aria-checked={inputs.method === m} onClick={() => setInputs((i) => ({ ...i, method: m }))} className={`rounded-full px-3 py-1.5 text-xs font-semibold ${inputs.method === m ? 'bg-accent text-white' : 'bg-ink-900 text-slate-300 hover:bg-ink-700'}`}>
               {label}
             </button>
           ))}
@@ -348,8 +351,8 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
             <p className="mt-3 rounded-lg bg-amber-500/10 p-3 text-sm text-amber-200">{p.why}</p>
           ) : (
             <>
-              <p className="mt-3 rounded-lg bg-indigo-500/10 p-3 text-sm"><b className="text-indigo-300">{p.method}.</b> <span className="text-slate-300">{p.basis}</span></p>
-              <h4 className="mt-4 text-sm font-semibold text-indigo-300">Step by step (from {p.baseLabel} actuals)</h4>
+              <p className="mt-3 rounded-lg bg-white/5 p-3 text-sm"><b className="text-slate-200">{p.method}.</b> <span className="text-slate-300">{p.basis}</span></p>
+              <h4 className="mt-4 text-sm font-semibold text-slate-200">Step by step (from {p.baseLabel} actuals)</h4>
               <div className="overflow-x-auto">
                 <table className="mt-1 w-full min-w-[520px] text-sm">
                   <tbody>
@@ -363,7 +366,7 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
                   </tbody>
                 </table>
               </div>
-              <h4 className="mt-4 text-sm font-semibold text-indigo-300">Projected numbers</h4>
+              <h4 className="mt-4 text-sm font-semibold text-slate-200">Projected numbers</h4>
               <div className="overflow-x-auto">
                 <table className="mt-1 w-full min-w-[520px] text-sm">
                   <thead className="text-xs text-slate-400">
@@ -404,9 +407,9 @@ export function SopReport({ q, peers, symbol }: { q: string; peers: string | nul
                 </table>
               </div>
               {ok(p.upside) && (
-                <div className={`mt-4 rounded-xl p-4 ${TONE[p.upside >= 0.25 ? 'good' : p.upside >= 0 ? 'ok' : 'bad'].bg}`}>
+                <div className="mt-4 rounded-xl border border-white/10 p-4">
                   <p className="text-sm text-slate-300">If the guidance comes true, the share price by {p.years.at(-1)!.label} works out to</p>
-                  <p className={`mt-1 text-2xl font-bold ${TONE[p.upside >= 0.25 ? 'good' : p.upside >= 0 ? 'ok' : 'bad'].text}`}>
+                  <p className="mt-1 text-2xl font-bold text-slate-100">
                     {rs(p.years.at(-1)!.price)} <span className="text-base font-semibold">({p.upside >= 0 ? '+' : ''}{pc(p.upside)} vs {rs(sop.price)} today)</span>
                   </p>
                 </div>
