@@ -1,4 +1,4 @@
-import { inr, inrShort, pct, signedInr, tone } from '../lib/format';
+import { inr, pct, signedInr, tone } from '../lib/format';
 import type { EngineStatus } from '../lib/types';
 
 const Tile = ({ label, value, sub, cls = '' }: { label: string; value: string; sub: string; cls?: string }) => (
@@ -28,8 +28,8 @@ export function AccountStrip({ e }: { e: EngineStatus | null | undefined }) {
         />
         <Tile
           label="Invested"
-          value={e ? `${e.positions.length} ${e.positions.length === 1 ? 'stock' : 'stocks'}` : '—'}
-          sub={e?.cash != null ? `${inrShort(e.cash)} cash free${e.investedPct != null ? ` · ${pct(e.investedPct, 0)} invested` : ''}` : ''}
+          value={e?.equity != null && e.cash != null ? inr(Math.max(0, e.equity - e.cash)) : '—'}
+          sub={e ? `in ${e.positions.length} ${e.positions.length === 1 ? 'stock' : 'stocks'}${e.investedPct != null ? ` (${pct(e.investedPct, 0)})` : ''}${e.cash != null ? ` · ${inr(e.cash)} cash free` : ''}` : ''}
         />
       </div>
       <p className="px-1 text-[11px] text-slate-500">
