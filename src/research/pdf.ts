@@ -79,6 +79,8 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
     if (doc.y + h > bottom()) doc.addPage();
   };
   let section = 0;
+  /** Contents entries: section number (null = unnumbered), title, page number. */
+  const toc: { n: number | null; title: string; page: number }[] = [];
 
   const text = (t: string, o: { size?: number; bold?: boolean; color?: string; gap?: number } = {}) => {
     doc.font(o.bold ? 'B' : 'R').fontSize(o.size ?? 9.5).fillColor(o.color ?? BODY).text(t, M, doc.y, { width: W, lineGap: 2.5 });
@@ -88,10 +90,11 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
     doc.moveTo(M, doc.y).lineTo(M + W, doc.y).lineWidth(width).strokeColor(color).stroke();
   };
   /** New numbered section on a new page: navy title, short intro, thin rule. */
-  const heading = (title: string, intro?: string) => {
-    section += 1;
+  const heading = (title: string, intro?: string, numbered = true, label = 'SUMMARY') => {
+    if (numbered) section += 1;
     doc.addPage();
-    doc.font('B').fontSize(9).fillColor(MUTED).text(`STEP ${section}`, M, doc.y, { characterSpacing: 1.2 });
+    toc.push({ n: numbered ? section : null, title, page: doc.bufferedPageRange().count });
+    doc.font('B').fontSize(9).fillColor(MUTED).text(numbered ? `SECTION ${section}` : label, M, doc.y, { characterSpacing: 1.2 });
     doc.font('B').fontSize(17).fillColor(NAVY).text(title, M, doc.y + 2, { width: W });
     if (intro) doc.font('R').fontSize(9.5).fillColor(MUTED).text(intro, M, doc.y + 3, { width: W, lineGap: 2 });
     doc.moveDown(0.6);
@@ -315,6 +318,83 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
     doc.moveDown(0.8);
   };
 
+  /** Daily share price line with moving averages (many points, no point labels). */
+  const priceChart = (title: string, series: { date: string; close: number; ema50: number | null; ema200: number | null }[], h = 130) => {
+    if (series.length < 10) return;
+    ensure(h + 60);
+    chartTitle(title, 'Daily close, ₹');
+    const y0 = doc.y;
+    const ls = [
+      { key: 'close' as const, name: 'Share price', color: CH.revenue, w: 1.6 },
+      { key: 'ema50' as const, name: 'EMA 50', color: CH.ebitda, w: 1.1 },
+      { key: 'ema200' as const, name: 'EMA 200', color: CH.price, w: 1.1 },
+    ];
+    legend(ls.map((l) => ({ name: l.name, color: l.color, line: true })), y0);
+    const vals = series.flatMap((p) => [p.close, p.ema50, p.ema200]).filter(fin);
+    const hi = Math.max(...vals);
+    const lo = Math.min(...vals);
+    const pad = (hi - lo) * 0.06 || hi * 0.05 || 1;
+    const max = hi + pad;
+    const min = Math.max(0, lo - pad);
+    const top = y0 + 22;
+    const left = M + 44;
+    const width = W - 50;
+    for (let g = 0; g <= 4; g++) {
+      const v = max - (g / 4) * (max - min);
+      const gy = top + (g / 4) * h;
+      doc.moveTo(left, gy).lineTo(left + width, gy).lineWidth(0.3).strokeColor('#e5e7eb').stroke();
+      doc.font('R').fontSize(6.8).fillColor(MUTED).text(`₹${Math.round(v).toLocaleString('en-IN')}`, M, gy - 3.5, { width: 40, align: 'right', lineBreak: false });
+    }
+    const px = (i: number) => left + (i / (series.length - 1)) * width;
+    const py = (v: number) => top + ((max - v) / (max - min)) * h;
+    for (const l of ls) {
+      let started = false;
+      series.forEach((p, i) => {
+        const v = p[l.key];
+        if (!fin(v)) return;
+        if (!started) {
+          doc.moveTo(px(i), py(v));
+          started = true;
+        } else doc.lineTo(px(i), py(v));
+      });
+      if (started) doc.lineWidth(l.w).strokeColor(l.color).stroke();
+    }
+    const ticks = 5;
+    for (let t = 0; t <= ticks; t++) {
+      const i = Math.round((t / ticks) * (series.length - 1));
+      const d = new Date(`${series[i]!.date}T00:00:00Z`);
+      const lbl = d.toLocaleString('en-IN', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+      doc.font('R').fontSize(7).fillColor(MUTED).text(lbl, px(i) - 25, top + h + 5, { width: 50, align: 'center', lineBreak: false });
+    }
+    doc.y = top + h + 20;
+    doc.moveDown(0.6);
+  };
+  /** Two lists side by side (e.g. strengths and concerns). */
+  const twoLists = (a: { title: string; items: string[] }, b: { title: string; items: string[] }) => {
+    const cw = (W - 16) / 2;
+    const measure = (items: string[]) => {
+      doc.font('R').fontSize(8.8);
+      return items.reduce((sum, t) => sum + doc.heightOfString(t, { width: cw - 22, lineGap: 1.5 }) + 4, 0);
+    };
+    const ia = a.items.length ? a.items : ['None found by the automated checks.'];
+    const ib = b.items.length ? b.items : ['None found by the automated checks.'];
+    const h = Math.max(measure(ia), measure(ib)) + 30;
+    ensure(h + 8);
+    const y = doc.y;
+    [[a.title, ia, M], [b.title, ib, M + cw + 16]].forEach(([title, items, x]) => {
+      const xx = x as number;
+      doc.rect(xx, y, cw, h).fillAndStroke('#f9fafb', LINE);
+      doc.font('B').fontSize(9.5).fillColor(INK).text(title as string, xx + 10, y + 8, { width: cw - 20 });
+      let ly = y + 24;
+      for (const t of items as string[]) {
+        doc.font('R').fontSize(8.8).fillColor(BODY).text('•', xx + 10, ly);
+        doc.text(t, xx + 20, ly, { width: cw - 30, lineGap: 1.5 });
+        ly = doc.y + 4;
+      }
+    });
+    doc.y = y + h + 10;
+  };
+
   const pnlTable = (rows: PnlRow[], quarter: boolean) => {
     const g = (v: number | null | undefined) => (fin(v) ? `${v >= 0 ? '+' : '−'}${pc(Math.abs(v))}` : '–');
     const cols = [
@@ -350,7 +430,7 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
   // Key figures: plain grid
   {
     const cw = W / 3;
-    const ch = 46;
+    const ch = 44;
     const y0 = doc.y;
     s.snapshot.forEach((c, i) => {
       const x = M + (i % 3) * cw;
@@ -362,14 +442,35 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
     rule();
     doc.moveDown(1);
   }
-  text('Approach: the same five steps for every company', { bold: true, size: 10.5, color: INK, gap: 0.2 });
-  text('1 Business model   →   2 P&L growth and margins   →   3 Balance sheet   →   4 Concalls   →   5 Projection from guidance', { size: 9, color: MUTED, gap: 0.8 });
-  if (s.pnl.annual.length >= 2) bars('Revenue and net profit', s.pnl.annual.map((p) => p.label), [
-    { name: s.lender ? 'Total income' : 'Revenue', color: CH.revenue, values: s.pnl.annual.map((p) => p.revenue) },
-    { name: 'PAT (net profit)', color: CH.pat, values: s.pnl.annual.map((p) => p.pat) },
-  ], 'cr', { height: 95 });
+  if (s.technical) priceChart('Share price over the last year', s.technical.series, 105);
+  sub('Key data');
+  {
+    const half = Math.ceil(s.keyData.length / 2);
+    const rows = s.keyData.slice(0, half).map((kv, i) => [kv[0], kv[1], s.keyData[half + i]?.[0] ?? '', s.keyData[half + i]?.[1] ?? '']);
+    table(
+      [
+        { label: 'Item', w: 0.22 },
+        { label: 'Value', w: 0.28 },
+        { label: 'Item', w: 0.22 },
+        { label: 'Value', w: 0.28 },
+      ],
+      rows,
+      { size: 8.4 },
+    );
+  }
+  text('Approach: the same five steps for every company', { bold: true, size: 9.5, color: INK, gap: 0.2 });
+  text('Business model  →  P&L growth and margins  →  Balance sheet  →  Concalls  →  Projection from guidance, followed by valuation, technicals and risks.', { size: 8.6, color: MUTED });
+
+  // ======================= Contents (filled in at the end) =======================
+  doc.addPage();
+  const contentsPage = doc.bufferedPageRange().count - 1;
+
+  // ======================= Investment summary =======================
+  heading('Investment summary', 'The main findings of this report on one page. Each point is explained in the sections that follow.', false);
   sub('Verdict at a glance');
   checks(s.checklist);
+  twoLists({ title: 'Key observations', items: s.thesis.strengths }, { title: 'Concerns and red flags', items: s.thesis.concerns });
+  twoLists({ title: 'What would need to go right (bull case)', items: s.thesis.bull.slice(0, 4) }, { title: 'What could go wrong (bear case)', items: s.thesis.bear.slice(0, 4) });
   if (s.warnings.length) note('Data notes', s.warnings);
 
   // ======================= 1. Business model =======================
@@ -437,6 +538,49 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
     sub('Bank health: margin, ROA and NPA');
     checks(s.lenderHealth);
   }
+
+  // ======================= Return ratios and cash flow =======================
+  heading('Return ratios and cash flow', 'How well the company uses its money, and whether its profit arrives as real cash.');
+  if (s.returns.length) {
+    lines(
+      'Return ratios by year',
+      s.returns.map((r) => r.period),
+      [
+        { name: 'ROE', color: CH.revenue, values: s.returns.map((r) => r.roe) },
+        ...(s.lender ? [] : [{ name: 'ROCE', color: CH.ebitda, values: s.returns.map((r) => r.roce) }]),
+        { name: 'ROA', color: CH.pat, values: s.returns.map((r) => r.roa) },
+      ],
+    );
+    table(
+      [
+        { label: 'Year', w: 0.25 },
+        { label: 'ROE (profit ÷ equity)', w: 0.25, align: 'right' },
+        ...(s.lender ? [] : [{ label: 'ROCE (EBIT ÷ capital employed)', w: 0.25, align: 'right' as const }]),
+        { label: 'ROA (profit ÷ assets)', w: 0.25, align: 'right' },
+      ],
+      s.returns.map((r) => [r.period, pc(r.roe), ...(s.lender ? [] : [pc(r.roce)]), pc(r.roa, 2)]),
+    );
+    text(s.lender ? 'For a lender, ROA of about 1% is decent and 1.5%+ is very good; ROE of 15%+ is good.' : 'ROE and ROCE of 15% or more, held steady over years, usually point to a good business with an edge over rivals.', { size: 8.6, color: MUTED });
+  } else text('Return ratios: Not Available.', { color: MUTED });
+  if (s.cashflow.length) {
+    bars('Cash from operations, capex and free cash flow', s.cashflow.map((c) => c.period), [
+      { name: 'Cash from operations', color: CH.revenue, values: s.cashflow.map((c) => c.ocf) },
+      { name: 'Capex', color: CH.ebitda, values: s.cashflow.map((c) => c.capex) },
+      { name: 'Free cash flow', color: CH.pat, values: s.cashflow.map((c) => c.fcf) },
+    ], 'cr', { height: 105 });
+    sub('Cash flow by year');
+    table(
+      [
+        { label: 'Year', w: 0.2 },
+        { label: 'Cash from operations', w: 0.22, align: 'right' },
+        { label: 'Capex', w: 0.18, align: 'right' },
+        { label: 'Free cash flow', w: 0.2, align: 'right' },
+        { label: 'Cash ÷ profit', w: 0.2, align: 'right' },
+      ],
+      s.cashflow.map((c) => [c.period, cr(c.ocf), cr(c.capex), cr(c.fcf), fin(c.cashToProfit) ? `${c.cashToProfit.toFixed(2)}x` : 'Not Available']),
+    );
+    text('Cash ÷ profit of 0.8x or more means reported profit is turning into real cash. Negative free cash flow is normal while a company builds capacity, but it should not last for years.', { size: 8.6, color: MUTED });
+  } else if (s.lender) text('Cash flow analysis is not meaningful for lenders: lending itself is the business.', { size: 8.6, color: MUTED });
 
   // ======================= 3. Balance sheet =======================
   heading('Balance sheet health', 'Debt, cash, receivables and the safety cushion. A growing company with a weak balance sheet can still fail.');
@@ -596,8 +740,38 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
   }
 
   // ======================= 6. Valuation =======================
-  heading('Valuation and peers', 'Is the price sensible compared with the profit and with similar companies?');
+  heading('Valuation and peers', 'Is the price sensible compared with the profit and with similar companies, and how wide is the range of outcomes?');
   checks(s.valuation.checks);
+  const sc = s.valuation.scenarios;
+  if (sc.length) {
+    const lastY = p.ok ? p.years.at(-1)!.label : '';
+    bars(`Share price by ${lastY}: bear, base and bull cases`, ['Today', ...sc.map((x) => x.name)], [
+      { name: 'Share price', color: CH.price, colors: [CH.price, CH.negative, CH.revenue, CH.pat], values: [s.price, ...sc.map((x) => x.price)] },
+    ], 'rs', { height: 95 });
+    sub('Scenarios');
+    table(
+      [
+        { label: 'Case', w: 0.2 },
+        { label: 'Revenue growth / year', w: 0.2, align: 'right' },
+        { label: 'P/E', w: 0.16, align: 'right' },
+        { label: `Share price ${lastY}`, w: 0.22, align: 'right' },
+        { label: 'vs today', w: 0.22, align: 'right' },
+      ],
+      sc.map((x) => [x.name, pc(x.growth), `${x.pe.toFixed(1)}x`, rs(x.price), fin(x.upside) ? `${x.upside >= 0 ? '+' : '−'}${pc(Math.abs(x.upside))}` : 'Not Available']),
+      { boldRows: [1] },
+    );
+    text('Bear case: growth 5 points lower and P/E 20% lower than the base case. Bull case: growth 5 points higher and P/E 20% higher.', { size: 8.4, color: MUTED });
+  }
+  const sens = s.valuation.sensitivity;
+  if (sens) {
+    sub(`Sensitivity: share price ${p.ok ? p.years.at(-1)!.label : ''} for different growth (rows) and P/E (columns)`);
+    table(
+      [{ label: 'Growth ↓ / P/E →', w: 0.2 }, ...sens.pes.map((pe, i) => ({ label: `${pe.toFixed(1)}x${i === 2 ? ' (base)' : ''}`, w: 0.16, align: 'right' as const }))],
+      sens.growths.map((g, i) => [`${pc(g)}${i === 2 ? ' (base)' : ''}`, ...sens.prices[i]!.map((v) => rs(v))]),
+      { boldRows: [2] },
+    );
+    text(`Today’s price: ${rs(s.price)}. Read across a row to see how much the valuation multiple matters, and down a column to see how much growth matters.`, { size: 8.4, color: MUTED });
+  }
   const pr = s.valuation.peers;
   if (pr.rows.length > 1) {
     hbars('P/E compared with peers', [
@@ -621,6 +795,66 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
     );
   } else text(`No peers set up for ${s.symbol}. Add them on the Company Research page (Peers box).`, { color: MUTED, size: 9 });
 
+  // ======================= Technical view =======================
+  if (s.technical) {
+    heading('Technical view', 'Where the share price stands today. This describes the current trend; it is not a prediction.');
+    priceChart('Share price with 50-day and 200-day averages', s.technical.series, 150);
+    note('Trend', s.technical.trend);
+    sub('Indicators');
+    table(
+      [
+        { label: 'Indicator', w: 0.35 },
+        { label: 'Value', w: 0.65 },
+      ],
+      s.technical.rows,
+    );
+    const rets = s.technical.returns.filter((x) => fin(x.value));
+    if (rets.length) bars('Share price return over time', rets.map((x) => x.label), [{ name: 'Return', color: CH.revenue, values: rets.map((x) => x.value) }], 'pct', { height: 85 });
+    text(s.technical.dataNote, { size: 8, color: MUTED });
+  }
+
+  // ======================= Buffett checklist =======================
+  if (s.buffett) {
+    heading('Quality checklist (Warren Buffett’s tests)', 'The tests Warren Buffett applies to a business, checked against this company’s figures.');
+    note(`Overall: ${s.buffett.verdict}`, [s.buffett.summary, s.buffett.score]);
+    table(
+      [
+        { label: 'Question', w: 0.34 },
+        { label: 'What the figures show', w: 0.52 },
+        { label: 'Result', w: 0.14 },
+      ],
+      s.buffett.checks.map((c) => [c.question, c.reality, ({ meets: 'Meets', close: 'Close', fails: 'Fails', judgement: 'Judgement', notApplicable: 'Not applicable' } as Record<string, string>)[c.verdict] ?? c.verdict]),
+      { size: 8 },
+    );
+  }
+
+  // ======================= News and announcements =======================
+  heading('News and corporate announcements', 'Recent official filings on NSE and news coverage. Filings are official; news headlines come from publishers.');
+  sub('NSE announcements');
+  if (s.announcements.length)
+    table(
+      [
+        { label: 'Date', w: 0.14 },
+        { label: 'Category', w: 0.18 },
+        { label: 'Subject', w: 0.68 },
+      ],
+      s.announcements.map((a) => [a.date, a.category, a.subject]),
+      { size: 8 },
+    );
+  else text(`Not Available automatically. Check NSE corporate announcements: ${s.concall.link}`, { size: 8.8, color: MUTED });
+  sub('Latest news');
+  if (s.news.length)
+    table(
+      [
+        { label: 'Date', w: 0.14 },
+        { label: 'Headline', w: 0.66 },
+        { label: 'Source', w: 0.2 },
+      ],
+      s.news.map((n) => [n.date, n.title, n.source ?? '']),
+      { size: 8 },
+    );
+  else text('No recent articles found.', { size: 8.8, color: MUTED });
+
   // ======================= 7. Risks =======================
   heading('Risks and red flags');
   note('Automated checks', s.risks.length ? s.risks : ['No red flags triggered by the automated checks (this does not mean there are none).']);
@@ -636,12 +870,38 @@ export function sopPdf(s: SopReport, preparedBy: string): Promise<Buffer> {
     s.glossary.map(([a, b]) => [a, b]),
     { size: 8.2 },
   );
-  sub('Sources');
-  for (const src of s.sources) text(`• ${src.name}${src.url ? ` (${src.url})` : ''}: retrieved ${ist(src.retrievedAt)}${src.asOf ? `, latest data ${src.asOf}` : ''}${src.note ? `. ${src.note}` : ''}`, { size: 8, gap: 0.2 });
+  heading('Sources and disclosures', 'Where every figure in this report comes from, and how to use it.', false, 'APPENDIX');
+  sub('Data sources');
+  for (const src of s.sources) text(`• ${src.name}${src.url ? ` (${src.url})` : ''}: retrieved ${ist(src.retrievedAt)}${src.asOf ? `, latest data ${src.asOf}` : ''}${src.note ? `. ${src.note}` : ''}`, { size: 8.4, gap: 0.25 });
+  sub('About this report');
+  for (const t of [
+    'Reported figures come from the data sources as published. Calculated figures (margins, growth, ratios) are worked out from them, with the formula shown. Estimates (projections, scenarios, sensitivity) are built from the guidance entered and are labelled as such.',
+    'Observations, verdicts and checklists come from fixed rules applied to the figures. They are not a recommendation to buy or sell, and not a price forecast.',
+    'Figures marked “Not Available” were not in the data sources. Nothing has been filled in or guessed.',
+    'Prices from free sources can be about 15 minutes late or end-of-day; they are not real-time.',
+  ])
+    text(`• ${t}`, { size: 8.8, gap: 0.3 });
+  sub('Disclaimer');
+  text(`${s.disclaimer} Always verify against the company’s official filings on NSE/BSE and consult a SEBI-registered adviser before investing.`, { size: 8.6, color: MUTED });
+
+  // ---- Contents page.
+  doc.switchToPage(contentsPage);
+  doc.y = doc.page.margins.top;
+  doc.font('B').fontSize(9).fillColor(MUTED).text('CONTENTS', M, doc.y, { characterSpacing: 1.2 });
+  doc.font('B').fontSize(17).fillColor(NAVY).text('Contents', M, doc.y + 2);
   doc.moveDown(0.6);
-  ensure(50);
-  text('Disclaimer', { bold: true, size: 8.5, color: INK, gap: 0.15 });
-  text(`${s.disclaimer} Projections are estimates built from the guidance entered; they are not predictions or advice. Prices from free sources can be about 15 minutes late.`, { size: 7.8, color: MUTED });
+  rule(NAVY, 1);
+  doc.moveDown(1);
+  for (const t of toc) {
+    const y = doc.y;
+    doc.font(t.n === null ? 'B' : 'R').fontSize(10.5).fillColor(INK).text(`${t.n === null ? '' : `${t.n}.  `}${t.title}`, M, y, { width: W - 60, lineBreak: false });
+    const tw = doc.widthOfString(`${t.n === null ? '' : `${t.n}.  `}${t.title}`);
+    doc.moveTo(M + tw + 6, y + 9).lineTo(M + W - 34, y + 9).dash(1, { space: 2.5 }).lineWidth(0.6).strokeColor('#9ca3af').stroke().undash();
+    doc.font('R').fontSize(10.5).fillColor(INK).text(String(t.page), M + W - 30, y, { width: 30, align: 'right', lineBreak: false });
+    doc.y = y + 22;
+  }
+  doc.moveDown(1.5);
+  doc.font('R').fontSize(8.8).fillColor(MUTED).text('How to read this report: the five research steps come in order: business model (section 1), P&L and cash flow (2–3), balance sheet (4), concalls (5) and projection (6). Valuation, technicals, the quality checklist, news and risks follow. Figures marked “Not Available” were not in the data sources; nothing is estimated unless it says so.', M, doc.y, { width: W, lineGap: 2 });
 
   // ---- Header and footer on every page (cover page has no header).
   const range = doc.bufferedPageRange();

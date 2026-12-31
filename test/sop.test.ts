@@ -211,7 +211,26 @@ describe('PDF report in the step-by-step format', () => {
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
     const text = pdfText(pdf);
     if (text === null) return;
-    const order = ['Verdict at a glance', 'STEP 1 Business model', 'STEP 2 P&L: growth and margins', 'STEP 3 Balance sheet health', 'STEP 4 Concalls: what management plans', 'STEP 5 Projection from guidance', 'STEP 6 Valuation and peers', 'STEP 7 Risks and red flags', 'STEP 8 Words used in this report'];
+    const order = [
+      'Key data',
+      'Contents Investment summary 3 1. Business model',
+      'Investment summary The main findings',
+      'Verdict at a glance',
+      'Business model What do they sell',
+      'P&L: growth and margins Is the business growing',
+      'Return ratios and cash flow How well',
+      'Balance sheet health Debt, cash',
+      'Concalls: what management plans Read 3–4 quarters',
+      'Projection from guidance Using management',
+      'Valuation and peers Is the price sensible',
+      'Sensitivity',
+      'Technical view Where the share price',
+      'Quality checklist (Warren Buffett’s tests)',
+      'News and corporate announcements Recent',
+      'Risks and red flags',
+      'Words used in this report',
+      'Sources and disclosures Where every figure',
+    ];
     let at = -1;
     for (const s of order) {
       const i = text.replace(/\s+/g, ' ').indexOf(s, at + 1);
@@ -226,6 +245,9 @@ describe('PDF report in the step-by-step format', () => {
     expect(flat).toContain('We plan to take our centres from 50 to 75');
     expect(flat).toContain(reportId(r));
     expect(flat).toMatch(/Page 1 of \d+/);
+    const pages = Number(/Page 1 of (\d+)/.exec(flat)![1]);
+    expect(pages).toBeGreaterThanOrEqual(15);
+    expect(pages).toBeLessThanOrEqual(20);
   });
 
   it('bank report shows margin, ROA and NPA, and no EBITDA column', async () => {

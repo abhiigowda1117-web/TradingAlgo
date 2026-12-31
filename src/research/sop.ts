@@ -94,8 +94,31 @@ export interface SopReport {
     upside: number | null;
     baseLabel: string;
     note: string;
+    /** The few numbers the projection is built from (for scenarios and the sensitivity table). */
+    model?: { baseRevenue: number; growth: number; patMargin: number; shares: number | null; pe: number | null };
   };
-  valuation: { peers: ResearchReport['peers']; checks: Check[] };
+  valuation: {
+    peers: ResearchReport['peers'];
+    checks: Check[];
+    /** Bear / base / bull: growth ±5 points and P/E ±20% around the projection. */
+    scenarios: { name: string; growth: number; pe: number; price: number | null; upside: number | null }[];
+    /** Share price in the last projected year for different growth rates (rows) and P/E (columns). */
+    sensitivity: { growths: number[]; pes: number[]; prices: (number | null)[][] } | null;
+  };
+  keyData: [string, string][];
+  thesis: { strengths: string[]; concerns: string[]; bull: string[]; bear: string[] };
+  returns: { period: string; roe: number | null; roa: number | null; roce: number | null }[];
+  cashflow: { period: string; ocf: number | null; capex: number | null; fcf: number | null; cashToProfit: number | null }[];
+  technical: {
+    dataNote: string;
+    series: { date: string; close: number; ema50: number | null; ema200: number | null }[];
+    rows: [string, string][];
+    returns: { label: string; value: number | null }[];
+    trend: string;
+  } | null;
+  buffett: { verdict: string; summary: string; score: string; checks: { question: string; reality: string; verdict: string }[]; strengths: string[]; weaknesses: string[] } | null;
+  news: { date: string; title: string; source: string | null }[];
+  announcements: { date: string; category: string; subject: string }[];
   risks: string[];
   checklist: Check[];
   glossary: [string, string][];
@@ -367,8 +390,33 @@ function project(r: ResearchReport, inp: ProjectionInputs, lender: boolean, pe: 
     years,
     upside,
     baseLabel,
+    model: { baseRevenue: base.revenue!, growth: g, patMargin: patM, shares, pe: targetPe },
     note: `Estimates, not facts or a prediction. They hold only if the guidance and margins hold and the market pays the same P/E.${lender ? ' For banks, analysts usually project the loan book and value on price-to-book; this simple sales × margin method is a rough guide.' : ''}`,
   };
+}
+
+/** Share price after `years` years for a growth rate and P/E, from the projection model. */
+function priceAt(m: NonNullable<SopReport['projection']['model']>, growth: number, pe: number, years = 2): number | null {
+  if (!ok(m.shares) || m.shares <= 0 || !(pe > 0)) return null;
+  const pat = m.baseRevenue * (1 + growth) ** years * m.patMargin;
+  return (pat / m.shares) * pe;
+}
+
+function valuationExtras(p: SopReport['projection'], price: number | null): Pick<SopReport['valuation'], 'scenarios' | 'sensitivity'> {
+  const m = p.model;
+  if (!p.ok || !m || !ok(m.pe) || !ok(m.shares)) return { scenarios: [], sensitivity: null };
+  const up = (px: number | null) => (ok(px) && ok(price) && price > 0 ? px / price - 1 : null);
+  const scen = [
+    { name: 'Bear case', growth: m.growth - 0.05, pe: m.pe * 0.8 },
+    { name: 'Base case', growth: m.growth, pe: m.pe },
+    { name: 'Bull case', growth: m.growth + 0.05, pe: m.pe * 1.2 },
+  ].map((x) => {
+    const px = priceAt(m, x.growth, x.pe);
+    return { ...x, price: px, upside: up(px) };
+  });
+  const growths = [-0.1, -0.05, 0, 0.05, 0.1].map((d) => m.growth + d);
+  const pes = [0.7, 0.85, 1, 1.15, 1.3].map((k) => m.pe! * k);
+  return { scenarios: scen, sensitivity: { growths, pes, prices: growths.map((g) => pes.map((pe) => priceAt(m, g, pe))) } };
 }
 
 const QUESTIONS = [
@@ -455,9 +503,76 @@ export function buildSop(r: ResearchReport, inp: ProjectionInputs = { method: 'g
       link: r.announcements.links[1]?.url ?? '',
     },
     projection: proj,
-    valuation: { peers, checks: valuation },
+    valuation: { peers, checks: valuation, ...valuationExtras(proj, price) },
     risks: r.assessment.risks.map((i) => i.text),
     checklist,
+    keyData: [
+      ['NSE symbol', r.symbol],
+      ['Sector / industry', [r.overview.sector, r.overview.industry].filter(Boolean).join(' / ') || 'Not Available'],
+      ['Share price', `${rs(price)}${r.overview.priceTime ? ` (${r.overview.priceTime.slice(0, 10)})` : ''}`],
+      ['52-week high / low', r.technicals ? `${rs(r.technicals.high52)} / ${rs(r.technicals.low52)}` : 'Not Available'],
+      ['Market cap', cr(marketCap)],
+      ['Shares outstanding', ok(proj.model?.shares) ? `${(proj.model!.shares! / 1e7).toFixed(2)} crore` : 'Not Available'],
+      ['P/E (trailing)', x(pe)],
+      ['P/B', x(metric('pb'))],
+      ['EV / EBITDA', x(metric('evEbitda'))],
+      ['Dividend yield', pc(metric('dividendYield'))],
+      ['Beta', ok(metric('beta')) ? metric('beta')!.toFixed(2) : 'Not Available'],
+      ['1-year return', pc(r.technicals?.returns.find((t) => /1 ?y/i.test(t.label))?.value ?? null)],
+    ],
+    thesis: {
+      strengths: [...r.assessment.businessQuality, ...r.assessment.financialStrength, ...r.assessment.growth].map((i) => i.text).filter((t) => !/insufficient data/i.test(t)).slice(0, 6),
+      concerns: r.assessment.risks.map((i) => i.text).slice(0, 6),
+      bull: r.assessment.bullish.map((i) => i.text),
+      bear: r.assessment.bearish.map((i) => i.text),
+    },
+    returns: r.fundamentals.annual
+      .filter((p) => ok(p.netIncome))
+      .map((p) => ({
+        period: fyLabel(p.periodEnd),
+        roe: div(p.netIncome, p.equity),
+        roa: div(p.netIncome, p.totalAssets),
+        roce: lender ? null : div(ok(p.ebit) ? p.ebit : p.operatingIncome, ok(p.totalAssets) && ok(p.currentLiabilities) ? p.totalAssets - p.currentLiabilities : null),
+      })),
+    cashflow: lender
+      ? []
+      : r.fundamentals.annual
+          .filter((p) => ok(p.operatingCashFlow) || ok(p.freeCashFlow))
+          .map((p) => {
+            const capex = ok(p.capex) ? Math.abs(p.capex) : null;
+            const fcf = ok(p.freeCashFlow) ? p.freeCashFlow : ok(p.operatingCashFlow) && ok(capex) ? p.operatingCashFlow - capex : null;
+            return { period: fyLabel(p.periodEnd), ocf: p.operatingCashFlow, capex, fcf, cashToProfit: ok(p.netIncome) && p.netIncome > 0 ? div(p.operatingCashFlow, p.netIncome) : null };
+          }),
+    technical: r.technicals
+      ? {
+          dataNote: r.technicals.dataNote,
+          series: r.technicals.series.filter((_, i, a) => i % 2 === 0 || i === a.length - 1).map((p) => ({ date: p.date, close: p.close, ema50: p.ema50, ema200: p.ema200 })),
+          rows: [
+            ['Last close', `${rs(r.technicals.lastClose)} (${r.technicals.lastDate ?? 'date unknown'})`],
+            ['EMA 20 / 50 / 200', [r.technicals.ema20, r.technicals.ema50, r.technicals.ema200].map(rs).join(' / ')],
+            ['RSI (14)', ok(r.technicals.rsi14) ? `${r.technicals.rsi14.toFixed(1)} (${r.technicals.rsi14 >= 70 ? 'overbought zone' : r.technicals.rsi14 <= 30 ? 'oversold zone' : 'neutral'})` : 'Not Available'],
+            ['MACD', r.technicals.macd.state],
+            ['52-week high / low', `${rs(r.technicals.high52)} / ${rs(r.technicals.low52)}`],
+            ['Volume (20-day vs 50-day)', r.technicals.volume.trend],
+            ['Support levels', r.technicals.supports.slice(0, 3).map((l) => rs(l.price)).join(', ') || 'Not Available'],
+            ['Resistance levels', r.technicals.resistances.slice(0, 3).map((l) => rs(l.price)).join(', ') || 'Not Available'],
+          ],
+          returns: r.technicals.returns,
+          trend: `${r.technicals.trend.trend}: ${r.technicals.trend.reason}`,
+        }
+      : null,
+    buffett: r.buffett
+      ? {
+          verdict: r.buffett.verdict,
+          summary: r.buffett.summary,
+          score: `${r.buffett.score.met} met · ${r.buffett.score.close} close · ${r.buffett.score.failed} failed (of ${r.buffett.score.measurable} measurable) · ${r.buffett.score.judgement} need judgement`,
+          checks: r.buffett.checks.map((c) => ({ question: c.question, reality: c.reality, verdict: c.verdict })),
+          strengths: r.buffett.strengths,
+          weaknesses: r.buffett.weaknesses,
+        }
+      : null,
+    news: (r.news?.items ?? []).slice(0, 10).map((n) => ({ date: n.date, title: n.title, source: n.source ?? null })),
+    announcements: r.announcements.items.slice(0, 12).map((a) => ({ date: a.date, category: a.category, subject: a.subject })),
     glossary: [
       ['Revenue (top line)', 'Total money from sales in a period.'],
       ['EBITDA', 'Earnings before interest, tax, depreciation and amortisation: profit from running the business, before financing and accounting charges.'],
@@ -475,6 +590,12 @@ export function buildSop(r: ResearchReport, inp: ProjectionInputs = { method: 'g
       ['GNPA / NNPA', 'Gross / net non-performing assets: loans not being repaid (banks).'],
       ['Concall', 'Conference call after results where management explains numbers and plans, and analysts ask questions.'],
       ['Guidance', 'Management’s own target for growth, margins or expansion.'],
+      ['ROCE', 'Return on capital employed: operating profit (EBIT) ÷ (total assets − current liabilities).'],
+      ['Free cash flow (FCF)', 'Cash from operations minus capital spending (capex): cash the business really generates.'],
+      ['Scenario (bear / base / bull)', 'The same projection with weaker or stronger growth and valuation, to see the range of outcomes.'],
+      ['Sensitivity table', 'Share price for different growth and P/E assumptions, to see which assumption matters most.'],
+      ['EMA', 'Exponential moving average of the share price; EMA 200 shows the long-term trend.'],
+      ['RSI', 'Relative strength index (0–100); above 70 is often called overbought, below 30 oversold.'],
     ],
     sources: r.sources,
     warnings: r.warnings,
